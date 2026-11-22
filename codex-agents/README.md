@@ -1,18 +1,31 @@
 # Project Agent Workflow
 
-1. Give the problem statement to the high-level designer. Use its architecture document to identify components and shared contracts.
-2. Assign each in-scope component to a low-level designer. Resolve cross-component contract questions before handing those components to implementation.
-3. Give the coding coordinator the relevant designs and the implementation scope. It assigns programming tasks to built-in `worker` agents and owns integration and verification. If it cannot spawn children, the primary agent launches the workers from its task briefs and returns their results for review.
+1. Give the [product brief](../docs/product/brief.md) to the product manager. Use the role to decide who the release serves, which user questions it answers, and how to tell whether it works. Bring the role back in when a design choice changes what users can do or see.
+2. Give the problem statement and agreed scope to the high-level designer. Use its architecture document to identify components and shared contracts.
+3. Assign each in-scope component to a low-level designer. Resolve cross-component contract questions before handing those components to implementation.
+4. Give the coding coordinator the relevant designs and implementation scope. It acts as the engineering orchestrator, assigns changes to `coding_agent`, and gives `testing_agent` the acceptance criteria for independent verification. It owns integration and routes defects back to the coding agent. If it cannot spawn children, the primary agent launches the agents from its task briefs and returns their results.
 
-## Using the Role Definitions
+## Project Setup
 
-The TOML files are staged here because this workspace mounts `.codex` read-only. In this session, ask the primary agent to read the relevant TOML and pass its instructions to a subagent. The primary agent can also take the coordinator role directly and spawn coding workers.
+Codex discovers project skills in `.agents/skills/` and custom agent roles in `.codex/agents/`. The skill folders hold reusable workflows and their supporting files. The TOML files define five engineering roles plus the product manager. [Codex skills](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills) · [Codex custom agents](https://learn.chatgpt.com/docs/agent-configuration/subagents#custom-agents)
 
-In a writable checkout, install the project-scoped definitions from the repository root.
+Edit role behavior in the TOML files in `codex-agents/`. These are the source definitions. The installer syncs them into `.codex/agents/` for Codex to load. If you edit an installed role manually, copy that change back into its source definition before syncing again.
 
-```bash
-mkdir -p .codex/agents
-cp -n codex-agents/*.toml .codex/agents/
+Run the installer from the repository root in a shell that can write to both directories. For a first installation or PM skill cleanup, unpack `pm-skills-codex` at the root. Updates to roles can use the PM skills already installed.
+
+```sh
+python scripts/install_codex_assets.py --curate
 ```
 
-Then ask Codex to delegate by role name. See the [Codex subagent documentation](https://developers.openai.com/codex/subagents).
+This keeps the PM skills listed below and the installed engineering skills. It updates the installed roles, moves the retired skills out of discovery, and saves their files and the previous role definitions under `.codex-assets-archive/`. Run without `--curate` to install missing entries from the curated PM list and role files.
+
+## Skills by role
+
+| Role | Skills |
+|---|---|
+| Product manager | `problem-statement`, `jobs-to-be-done`, `proto-persona`, `discovery-interview-prep`, `prioritization-advisor`, `user-story`, and `workshop-facilitation`. |
+| High-level designer | `architecture-designer` for system structure, deployment, and tradeoffs. |
+| Low-level designer | `architecture-designer` for shared boundaries, `python-design-patterns` for Python components, and `frontend-design` for screens and interactions. |
+| Coding coordinator | Uses the agreed designs and acceptance criteria to assign work and review the integrated result. |
+| Coding agent | `frontend-design` for UI implementation, `python-design-patterns` for Python implementation and refactoring, and `python-anti-patterns` for Python review. |
+| Testing agent | `python-testing-patterns` for writing Python tests, `python-anti-patterns` for review, and `user-story` for turning acceptance criteria into test cases. |

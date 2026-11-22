@@ -1,0 +1,181 @@
+# Market Data and Calendar
+
+## 1. Problem statement
+
+When someone asks for a stock or market forecast, this part of the app must answer three questions.
+
+1. **Which stock or index do they mean?** Resolve the listing on the National Stock Exchange of India (NSE) or identify the overall-market view through the NIFTY 50. If a name matches more than one stock, ask the user to clarify.
+2. **What price history do we actually have?** Use daily records from finished trading sessions and show the date of the newest usable record.
+3. **Which dates should the forecast cover?** Use the NSE calendar so the forecast follows actual trading days, including holidays and special sessions. [NSE market timings and holidays](https://betanseapi.nseindia.com/resources/exchange-communication-holidays)
+
+### Terms used here
+
+| Term | Plain meaning |
+|---|---|
+| Instrument | A specific thing people can trade, such as a stock, bond, or option. In this project, it means the specific NSE-listed stock the user asked about. The ticker is the short code used to look it up. |
+| Trading session | A period when the exchange is open for trading. We use the exchange's local date to identify the day. |
+| Daily bar | One day's price record. It typically includes the opening, highest, lowest, and closing prices. The current day's record can still change while trading is open. |
+| Snapshot | A fixed copy of the price history used for one or more forecasts. It has an ID so the forecast and chart can use the exact same data. |
+| Snapshot ID | A unique label our app gives to one saved copy of the price history. For example, snapshots 42 and 43 can contain different versions of the same stock's history. |
+| Data-through date | The last trading day covered by the snapshot. |
+| Stale data | History that is missing a newer record we expected the data source to have published by now. A Friday close can still be current on Sunday. |
+
+### What this part of the app must do
+
+```mermaid
+flowchart LR
+    Analysis["Analysis service"] -->|"Stock or index, forecast length and request time"| Market["Market data and calendar"]
+    Catalog["Supported stocks list"] -->|"Company names and verified tickers"| Market
+    Calendar["Local NSE calendar"] -->|"Trading dates and special hours"| Market
+    Source["Price provider or made-up test data"] -->|"Daily price records"| Refresh["Scheduled price refresh"]
+    Refresh -->|"Publish checked history"| Snapshot["Saved price history"]
+    Snapshot -->|"Read saved history"| Market
+    Market -->|"Stock, history ID, forecast dates and whether data is current"| Analysis
+    Market -->|"Clear reason if data cannot be used"| Analysis
+    Snapshot -->|"Same saved history"| Worker["Forecast worker"]
+    Snapshot -->|"Same saved history and last date"| Chart["Chart via the analysis service"]
+```
+
+- **Find the right stock.** Keep track of which ticker each data source uses for that stock. Similar company names or a reused ticker must never cause the app to pick the wrong stock silently. Report when a stock is outside our coverage.
+- **Know when a daily record is ready.** The exchange closing, the data source publishing the record, and the app receiving a usable copy can happen at different times. For example, if the market has closed but today's record has yet to arrive, the app still uses the previous close if policy allows it and shows that date.
+- **Check the price history.** Sort the daily records by date, check that prices are valid, flag missing or duplicate records, and say whether earlier prices were adjusted, for example to account for a stock split. A holiday is an expected gap. If a record is missing on a scheduled trading day, flag the gap and explain the reason if we know it.
+- **Keep the forecast and chart in sync.** Once a forecast has been accepted, both parts must keep using its saved copy. If the data source corrects a price later, save the corrected history under a new ID so future requests can use it.
+- **Reuse saved data.** Refresh prices on a schedule after the close. Forecasts and charts read the saved history. If the data source fails, use the last good history while it is within the agreed age limit. Tell the user when the data is stale or unavailable.
+
+### Where prices and trading dates come from
+
+- **Prices:** When you run the app for your own testing, use `yfinance` to download real historical prices from Yahoo Finance. Its configurable on-disk cache saves items such as time zones and cookies. Some past price requests also reuse responses within the running process. The scheduled job stores checked daily closes in PostgreSQL for forecasts and charts. [yfinance caching guide](https://ranaroussi.github.io/yfinance/advanced/caching.html) · [History lookup source](https://github.com/ranaroussi/yfinance/blob/main/yfinance/scrapers/history.py)
+- **Trading dates:** Keep NSE stocks in scope and use a local calendar checked against the exchange's published schedules and notices. The app can look up holidays and special sessions offline. Direct NSE API calls and unofficial NSE wrappers are outside the beta design. [NSE capital-market holiday circular](https://archives.nseindia.com/content/circulars/CMTR71775.pdf) · [NSE market timings and holidays](https://betanseapi.nseindia.com/resources/exchange-communication-holidays)
+
+### Scope
+
+This component covers completed daily records for individual NSE stocks and the NIFTY 50 index. Stock prices are in Indian rupees. Verify index coverage and test the forecast separately for the market view. Design the current-session update separately from this daily data path. Use made-up data for offline tests and for the invite-only beta until we confirm that a source allows us to save and show real prices to testers. The `yfinance` docs describe Yahoo Finance's API as intended for personal use. Inviting other people to use the app raises a separate question about how we can share the data. [yfinance documentation](https://ranaroussi.github.io/yfinance/) · [NSE data usage policy](https://betanseapi.nseindia.com/static/market-data/nse-data-policy)
+
+### How we’ll know it works
+
+| Example | What should happen |
+|---|---|
+| The user asks before today's close, just after close, or after the daily record arrives. | The app uses the last valid completed record and updates the displayed date only once the new record is usable. |
+| The forecast crosses a weekend, holiday, or special session. | The dates follow the exchange calendar. If the calendar lacks the dates we need, the app explains that it cannot give a reliable answer. |
+| Several people ask about the same stock at once. | Each request reads saved history. The number of requests does not change how often we call the data source. |
+| The scheduled job misses a trading day. | The app labels the last good history if one close is late. The next scheduled refresh fetches the missing close and any newly due closes. |
+| The source times out or sends incomplete data. | The app labels older data if it is still usable. If no saved copy meets the age limit, it reports that the data is unavailable. |
+| Monday's record is missing and Friday's close is saved. | Friday is current until Monday's record is due. It can still support a forecast with a stale-data label once Monday's record is late. If Tuesday's record also becomes due and Friday is still the latest usable close, a new forecast is unavailable. |
+| A price correction arrives while a forecast is waiting to run. | The waiting forecast keeps its original history. A new request can use the corrected copy. |
+| A company name is ambiguous or the stock has too little usable history. | The app can ask which stock the user meant or explain why it lacks enough data. |
+
+### Working rules for the first release
+
+1. **Forecast dates.** “The next five sessions” means the next five market closes after the request time. That includes today's close if the user asks before it happens. The model may need additional steps to get from the last available close to those dates. Keep predictions for already elapsed closes out of the chart. If the model cannot reach every requested date, report that the forecast is unavailable.
+2. **Stale prices.** Start with a configurable grace period of 60 minutes after the scheduled session close. A valid completed bar can be used as soon as it arrives. If it is still missing after the grace period, count it as one late bar. Count only completed trading sessions whose bars are due. Allow a new forecast with one late bar if the model can still reach the requested dates. Mark the forecast as based on stale data and show the actual data-through date. With two or more late bars, report that a new forecast is unavailable. Weekends and holidays add no late bars unless the exchange scheduled a trading session.
+3. **History length.** Measure history in usable daily records. For example, 100 trading days means 100 records from actual trading sessions. Each model can have a configurable target and minimum. The target is how many records we try to provide. The minimum is how many usable records the model requires before the app can forecast. The forecast design will set both values and define how gaps affect eligibility.
+4. **Supported stocks.** Use the NIFTY 50 as the candidate list for the NSE-only beta. Start with the members for which we can verify the ticker and obtain enough usable history. The local stock list defines coverage. See [Stock lookup](#2-stock-lookup) for how chat and the picker use it. [NIFTY 50 index](https://www.niftyindices.com/indices/equity/broad-based-indices/nifty--50)
+
+The 60-minute grace period and one-late-bar limit are proposed starting defaults. Review them using observed provider delays before beta launch. The detailed design still needs to define the price validation rules, how the local calendar and stock list stay up to date, and which price source can be used for invitees.
+
+## 2. Stock lookup
+
+Keep one local CSV of supported stocks. Each row contains the company name, known nicknames, NSE ticker, and the ticker used by the price provider. The backend uses this list for verification and gives chat and the stock picker the names and NSE tickers from the same list.
+
+```mermaid
+flowchart LR
+    List["Supported stocks CSV"] -->|"Company names and NSE tickers"| Agent["Existing chat agent"]
+    List -->|"Company names and NSE tickers"| Picker["Stock picker"]
+    List -->|"Verified ticker records"| Lookup["Python lookup_stock"]
+    Message["User message"] --> Agent
+    Agent -->|"One clear ticker or confirmed choice"| Lookup
+    Agent -->|"Uncertain match"| Confirm["Ask the user to confirm"]
+    Confirm -->|"User selects a candidate"| Lookup
+    Agent -->|"Stock outside the list"| Unsupported["Report unsupported stock"]
+    Picker -->|"User selects a result"| Lookup
+    Lookup -->|"Verified stock"| Prices["Saved price history lookup"]
+    Lookup -->|"Ticker is missing or no longer supported"| Unsupported
+```
+
+- **Chat.** Give the existing LLM the compact list of company names and NSE tickers when it reads the request. It can propose one ticker, ask the user to choose among candidates, or report that the stock is outside our list. This uses the same model call that reads the user's forecast request. A nickname or typo can produce a suggestion. Ask for confirmation if the intended stock is unclear, even if the suggested ticker exists.
+- **Stock picker.** Filter the same list by exact or partial name and ticker matches. Picking a row confirms the ticker and uses zero LLM calls.
+- **Backend check.** Both paths call `lookup_stock(ticker)` before reading saved prices. The Python function checks the current list and returns a verified stock record with its NSE ticker and provider ticker, or an unsupported result. Verification confirms the ticker is supported. Whether the user meant that ticker is handled by the chat or picker step.
+
+Test exact names and tickers, nicknames, typos, names that could refer to several stocks, and unsupported stocks. Verify that unclear requests and invalid tickers stop before the saved price lookup. Start with the above flow and use those tests to decide whether code-based typo matching is needed.
+
+## 3. Price history and stock splits
+
+### Scheduled refresh
+
+Start with a one-time import of daily history for the supported stocks. After that, run one scheduled Kubernetes job per NSE trading session, after the session ends and the 60-minute publication grace period passes. The local calendar determines the close for each session, including special sessions. The exact schedule configuration belongs to the deployment design.
+
+```mermaid
+flowchart LR
+    Calendar["Local NSE calendar"] -->|"Session closes and publication times"| Refresh["Scheduled price refresh"]
+    Store["PostgreSQL price history"] -->|"Last saved session per stock"| Refresh
+    Refresh -->|"Request missing daily closes"| Provider["Price source"]
+    Provider -->|"Completed daily closes"| Check["Validate dates, prices and splits"]
+    Check -->|"Valid history"| Refresh
+    Check -->|"Invalid or unavailable prices"| Keep["Leave that stock's saved history in place"]
+    Refresh -->|"Save new rows and publish snapshot"| Store
+    Store -->|"Read saved history and data-through date"| Request["API and forecast worker"]
+```
+
+- **Fetch due bars.** Request the completed sessions missing since the last saved close for each ticker. Pace calls to the provider. If a run is missed or a ticker fails, the next scheduled run picks up the missing sessions. Independent tickers can publish as their data passes validation.
+- **Save only changed data.** Store an ordinary new daily close once. When a split or correction changes older prices, keep the earlier row versions for snapshots still in use. Each stock has a current snapshot ID, and each forecast records the exact snapshot it used.
+- **Serve saved history.** The API and forecast worker read PostgreSQL for prices. Show the date of the last usable close. Label the forecast stale if one expected close is late. With two or more late closes, report that the forecast is unavailable. A known split that has taken effect pauses forecasts until the history is checked.
+
+Test the initial import, a normal close, a missed run followed by a successful refresh, a holiday or special session, and an outage affecting one ticker. Verify that forecast requests only read stored prices and that an earlier snapshot still yields the same closes after a refresh.
+
+### Stock splits
+
+Keep a separate, manually maintained CSV of confirmed split notices. Each row records the NSE ticker, the ex-date (the day the stock starts trading on the new share scale), the split ratio, and a link to the notice. Add a row for each new split and keep the earlier ones. The stock lookup CSV still has one row per stock.
+
+```mermaid
+flowchart TD
+    Scheduled["Scheduled price refresh"] --> Check{"Has a listed split taken effect?"}
+    CSV["Split notices CSV"] --> Check
+    Check -->|"No"| Normal["Use normal refresh and freshness rules"]
+    Check -->|"Yes"| Done{"Is the current history verified for the split?"}
+    Done -->|"Yes"| Normal
+    Done -->|"No"| Refresh["Fetch the full history window via yfinance"]
+    Normal -->|"A sharp move suggests a possible split"| Refresh
+    Refresh --> Compare["Compare closing prices for the same dates"]
+    Saved["Saved price history"] --> Compare
+    Compare --> Confirmed{"Is there a confirmed split for this move?"}
+    CSV --> Confirmed
+    Confirmed -->|"No"| Review["Check the price anomaly without rescaling"]
+    Confirmed -->|"Yes"| Valid{"Do the prices use the new share scale?"}
+    Valid -->|"No"| Pause["Keep the split pending and pause new forecasts"]
+    Valid -->|"Yes"| Save["Save the new snapshot and mark the split complete together"]
+    Save --> Resume["Use the checked snapshot for new forecasts"]
+```
+
+- **Pending.** The database has no checked snapshot ID for the split. Once the split session begins, pause new forecasts for that stock until a full refresh passes validation. The usual one-late-day fallback does not apply across a pending split.
+- **Complete.** Save the checked copy as a new snapshot, point the stock at that copy, and save its ID with the split's completion record in one database transaction. Either all three changes take effect or none do. Later refreshes must keep using the post-split share scale. A failed refresh leaves the pending split available for retry.
+- **When to check.** The scheduled job fetches the full history window for a confirmed split that has taken effect and is still pending. A sharp move detected during ingestion can also trigger a full-window check. The move alone cannot confirm a split. Use the CSV to confirm the date and ratio.
+- **How to verify the adjustment.** Fetch the full lookback window from Yahoo Finance through `yfinance`. Compare several saved pre-split closes with the refreshed closes for the same trading dates. For a confirmed 2-for-1 split, a saved ₹1,000 close should be about ₹500 in the refreshed history. Check whether the same conversion explains the changes across those dates and validate the completed bars on the new share scale. If we cannot verify the adjustment, keep the split pending and retry later. For the beta, publish the provider's checked prices so we apply no second adjustment. Treat unexplained changes without a confirmed split as price data anomalies. A real price drop can remain valid after the usual checks. [yfinance price repair](https://ranaroussi.github.io/yfinance/advanced/price_repair.html)
+
+Test that a confirmed split with correctly adjusted prices creates one new snapshot, unadjusted or inconsistent prices leave the split pending, and a large drop without a confirmed split never causes rescaling. Test that an interrupted save leaves the split pending and that a second split for the same stock gets its own completion record.
+
+## 4. Price history for the forecast model
+
+The Python worker reads recent closing prices from the saved snapshot. For the beta, the last-close method uses these prices to produce a middle estimate and a band for each step. Chronos Bolt Small uses the same history when we compare methods in backtests. The worker uses the NSE calendar to put a date on each result. See the [beta forecast method](forecast-worker.md#3-beta-forecast-method).
+
+```mermaid
+flowchart LR
+    Request["Forecast request"] -->|"Snapshot ID and requested trading dates"| Worker["Python forecast worker"]
+    History["Saved price history"] -->|"Recent dated closing prices"| Worker
+    Calendar["NSE calendar"] -->|"Session order"| Worker
+    Worker -->|"Ordered prices and step count"| Model["Configured forecast method"]
+    Model -->|"Three price estimates per step"| Worker
+    Worker -->|"Requested dates with three estimates per date"| Result["Forecast result"]
+```
+
+| Boundary | Minimum data for the first version |
+|---|---|
+| Saved history | One row per completed trading session with its date and split-adjusted closing price. The snapshot records its ID, stock, source, currency, date of the latest usable close, and how prices were adjusted. |
+| Forecast worker input | Snapshot ID and the trading dates the user asked to forecast. The worker reads only the number of past observations configured for the model. |
+| Forecast method input | Closing prices in order from oldest to newest and total steps from the last usable close. The Chronos benchmark also requests P10, P50, and P90. Stock names, dates, and user capital stay in the application. |
+| Forecast result | The lower, middle, and upper estimates for each requested trading date, plus the snapshot ID and forecast method and version. |
+
+A model step represents one trading session after the last usable close. If Friday is the latest close and Monday's bar is late after Monday's session ends, the first model step still lands on Monday. A user asking for the next five closes needs six model steps in this case. The result includes only the five requested future dates. Apply the stale-data limit before forecasting and return unavailable if the model cannot reach the final requested date.
+
+Keep a bounded window for live forecasts and retain older snapshots while saved results still reference them. Keep longer historical datasets for offline evaluation, where past forecasts can be compared with the prices that actually followed. Closing prices are enough for the beta forecast and a line chart. Add opening price, high, low, or volume when an agreed chart, risk calculation, or model requires them.
+
+The beta uses the 128-close window from the first comparison. If we evaluate Chronos at longer horizons, its configured limits are 2,048 input observations and 64 future steps in one pass, including any steps needed to bridge late data. Evaluate each candidate's input needs and supported steps before enabling it in the worker. [Chronos Bolt Small configuration](https://huggingface.co/amazon/chronos-bolt-small/blob/main/config.json)
