@@ -1,2 +1,4 @@
+/.env
+/codex-agents/
 /backtest-results/
 /.codex-assets-archive/
