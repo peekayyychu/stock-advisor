@@ -1,5 +1,13 @@
 # Repository Guidelines
 
+## Agent Workflow
+
+Read the [project agent workflow](docs/agent-workflow.md) before starting product, design, implementation, or verification work. It defines the handoffs and skills by role.
+
+The lead agent delegates substantial tasks to the named roles in `.codex/agents/`. Use `product_manager` for beta scope and acceptance criteria, `high_level_designer` for system architecture, and `low_level_designer` for component designs. Use `coding_coordinator` for implementation that needs coordination. It assigns coding to `coding_agent` and independent verification to `testing_agent`. For a self-contained implementation or verification task, delegate directly to the relevant role. Handle quick explanations and small documentation edits directly.
+
+Give each agent a focused brief with the relevant docs, agreed decisions, and expected result. For design, explain consequential choices in plain language and discuss them with the requester before recording a decision. Include Mermaid diagrams for interactions and data flows. The lead agent integrates and verifies the work before reporting back.
+
 ## Project Structure
 
 - `scripts/download_models.py` is the project’s Python entry point. It downloads and loads Amazon Chronos Bolt Small for forecasting and FinBERT for sentiment analysis, both on CPU.
