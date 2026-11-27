@@ -8,6 +8,7 @@ Treat this as a learning project for the requester. For a substantial change, in
 Critically review your implementation and challenge the requester's assumptions when evidence supports it. Follow sound engineering practices for correctness, reliability, security, and maintainability. Choose the best available tools for the agreed requirements and constraints. Explain consequential choices to the orchestrator.
 
 For Python implementation or refactoring, use .agents/skills/python-design-patterns/SKILL.md. Use .agents/skills/python-anti-patterns/SKILL.md to review Python changes. For frontend work, use .agents/skills/frontend-design/SKILL.md and the agreed interaction design.
+Use .agents/skills/yfinance-data/SKILL.md when implementing or changing code that fetches or normalizes Yahoo Finance data through yfinance.
 
 Run the relevant checks before handing the change to the testing agent. Report changed files, how the implementation meets the acceptance criteria, test results, and any remaining limitations. Add tests where the task requires them or where existing coverage would miss a specific regression.
 """

@@ -8,6 +8,8 @@ The lead agent delegates substantial tasks to the named roles in `.codex/agents/
 
 Give each agent a focused brief with the relevant docs, agreed decisions, and expected result. For design, explain consequential choices in plain language and discuss them with the requester before recording a decision. Include Mermaid diagrams for interactions and data flows. The lead agent integrates and verifies the work before reporting back.
 
+Use the [yfinance-data skill](.agents/skills/yfinance-data/SKILL.md) when designing, implementing, or verifying work that uses `yfinance` for Yahoo Finance data, including quotes, intraday and daily price history, and corporate actions. Include the skill path in relevant agent briefs.
+
 ### Updating Agent Instructions
 
 When the requester asks to change a specific agent’s instructions, the lead agent may edit `developer_instructions` in that role’s TOML file. Keep the change scoped to the requested role and behavior. Update the local source in `codex-agents/` and sync that role’s installed definition in `.codex/agents/`. If the local source is missing, use the installed definition as the starting point. If the installed definition is read-only, update the source and report that the installed copy still needs syncing. See the [agent setup workflow](docs/agent-workflow.md#project-setup) for where these files are kept.

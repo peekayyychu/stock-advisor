@@ -8,15 +8,15 @@ Reviewed the high-level design, component interactions, market data and calendar
 
 ## High-level design
 
-### HLD-01 — Separate worker needs a tradeoff decision · Medium
+### HLD-01 — Separate forecast execution needs a tradeoff decision · Medium
 
-The design commits to a dedicated worker workload, durable jobs, and a shared result path. The beta now runs a small last-close calculation. The backtest compared forecast quality and runtime, so it cannot tell us whether a separate workload improves responsiveness enough to justify queue, lease, and retention complexity. Keeping the worker can still serve the project's goal of learning how to operate distributed work. [Architecture and workload budgets](high-level.md#deployment-and-operations) · [Beta forecast method](forecast-worker.md#3-beta-forecast-method)
+The earlier design used a dedicated worker, durable jobs, and a shared result path. The beta uses a small last-close calculation. A separate service supports resource isolation and gives the project a chance to learn how to operate a service boundary. The backtest compares forecast methods. API latency under concurrent requests still needs a separate check. [Architecture and workload budgets](high-level.md#deployment-and-operations) · [Beta forecast method](forecast-worker.md#3-beta-forecast-method)
 
-**Discuss and verify.** Compare a bounded calculation that runs off the API's async event loop with the separate worker. On the beta host, measure first response time and memory during concurrent chat and forecast requests. Record whether isolation, future model needs, or the learning goal justifies the extra workload.
+**Decided for the beta.** Use a private forecast API with one active calculation at a time. The chat API receives the result on the same call. Measure first response time and memory under concurrent chat and forecast requests on the beta host. [Forecast-only flow](component-interactions.md#forecast-only-flow) · [Earlier queue option](forecast-job-service.md)
 
 ### HLD-02 — Personal data boundary stops at the tool output · High
 
-The design keeps price arrays out of model-facing tool results and personal capital out of forecast jobs. A user can still type a capital amount or loss budget into a normal chat message, which the configured LLM could receive through the prompt or replayed history. The docs do not say which data may leave the host or how the scenario flow and LLM interface enforce that decision. [System flow](high-level.md#system-flow) · [Model and browser contracts](component-interactions.md#shared-contracts)
+The design keeps price arrays out of model-facing tool results and personal capital out of forecast requests. A user can still type a capital amount or loss budget into a normal chat message, which the configured LLM could receive through the prompt or replayed history. The docs do not say which data may leave the host or how the scenario flow and LLM interface enforce that decision. [System flow](high-level.md#system-flow) · [Model and browser contracts](component-interactions.md#shared-contracts)
 
 **Discuss and verify.** Define what can go to a hosted LLM, where sensitive scenario inputs are collected, and what the app retains. A separate local form is one option. Use a recording test adapter to inspect outbound messages, history, tool results, and logs when a request contains sensitive values.
 
@@ -32,17 +32,17 @@ The high-level design calls for measuring load and testing restoration. It gives
 
 The product supports **Earlier**, **Today**, and **Next** together or separately. The original component contract required a horizon and only produced a chart after a forecast succeeded. A request for yesterday's closes or today's update could therefore prompt for forecast inputs. A failed forecast could also hide usable history in a combined request. [Beta experience](../product/brief.md#beta-experience)
 
-**Addressed in design.** The existing chat model selects one or more of three typed tools. Each view returns its own data or status, and only the forecast tool uses the job queue. [Updated component flow](component-interactions.md#analysis-request-and-response)
+**Addressed in design.** The existing chat model selects one or more of three typed tools. Each view returns its own data or status, and only the forecast tool calls the forecast API. [Updated component flow](component-interactions.md#analysis-request-and-response)
 
-**Verify in implementation.** Trace a history-only request that creates no forecast job, a Today-only request with no quote, and a combined request that returns usable history alongside an unavailable forecast.
+**Verify in implementation.** Trace a history-only request, a Today-only request with no quote, and a combined request that returns usable history alongside an unavailable forecast. Check which requests call the forecast API.
 
 ### CI-02 — A forecast horizon can identify two different results · High
 
 The original design reused forecasts by horizon even though the next five closes depend on the request time. Two requests on either side of an NSE close can both ask for five sessions and use the same price snapshot, yet should return different dates.
 
-**Addressed in design.** Run each beta forecast request fresh and defer caching and deduplication across requests. Market data and calendar resolves the request once using the server's receipt time. The job carries the selected forecast dates and its pinned snapshot ID. [Forecast-only flow](component-interactions.md#forecast-only-flow) · [Forecast date rules](market-data-and-calendar.md#working-rules-for-the-first-release)
+**Addressed in design.** Run each beta forecast request fresh and defer caching and deduplication across requests. Market data and calendar resolves the request once using the server's receipt time. The forecast call carries the selected dates, trading steps, and exact closes. [Forecast-only flow](component-interactions.md#forecast-only-flow) · [Forecast date rules](market-data-and-calendar.md#working-rules-for-the-first-release)
 
-**Verify in implementation.** Compare requests just before and just after close with the snapshot held fixed. Start the first job after close and check that it still uses the dates it was assigned.
+**Verify in implementation.** Compare requests just before and just after close with the snapshot held fixed. Delay the first forecast call until after close and check that it still uses the dates it was assigned.
 
 ### CI-03 — The index and stocks use different units · High
 
@@ -56,9 +56,9 @@ The original market snapshot contract specified INR, while the proposed database
 
 The original design let a forecast job continue after a timeout or disconnect, while the browser's next action and access check were undefined.
 
-**Addressed in design.** Show **Forecast interrupted** with a **Retry** button. Retry submits a fresh request through the normal invite and quota checks. The original job can finish within its deadline. Reconnection and recovery of its result are deferred. [Interrupted forecast](component-interactions.md#interrupted-forecast)
+**Addressed in design.** Show **Forecast interrupted** with a **Retry** button. Retry submits a fresh request through the normal invite and quota checks. The first result belongs to its original request. [Interrupted forecast](component-interactions.md#interrupted-forecast)
 
-**Verify in implementation.** End a stream while its forecast is pending. Check that Retry submits a new job for an authorized invitee. Revoke the invitation before retrying and check that access is denied before admission.
+**Verify in implementation.** End a stream while its forecast is pending. Check that Retry resolves dates and calls the forecast API anew for an authorized invitee. Revoke the invitation before retrying and check that access is denied before the call.
 
 ## Market data and calendar
 
@@ -72,9 +72,9 @@ The original refresh fetched dates after the latest stored close. If Tuesday was
 
 ### MD-02 — Split protection is specified for new forecasts only · High
 
-The split design pauses new forecasts after a known split takes effect. It leaves open how the API sees the split before the after-close refresh, what happens to an already queued result, and how Today compares a post-split quote with the previous close. Mixing ₹505 on the new share scale with an old ₹1,000 reference close shows a false drop. [Stock splits](market-data-and-calendar.md#stock-splits) · [Today view](../product/brief.md#beta-experience) · [Snapshot example](database-design.md#5-read-a-forecasts-exact-inputs)
+The split design pauses new forecasts after a known split takes effect. It leaves open how the API sees the split before the after-close refresh, what happens to a forecast already in progress, and how Today compares a post-split quote with the previous close. Mixing ₹505 on the new share scale with an old ₹1,000 reference close shows a false drop. [Stock splits](market-data-and-calendar.md#stock-splits) · [Today view](../product/brief.md#beta-experience) · [Snapshot example](database-design.md#5-read-a-forecasts-exact-inputs)
 
-**Discuss and verify.** Set one effective-split rule for the analysis and serving paths, including in-flight jobs, results that are ready but still awaiting delivery, and Today comparisons. Specify how the manually maintained CSV reaches those paths. Test the period from session open until a verified refresh and ensure that a pre-split result cannot appear as a current post-split result.
+**Discuss and verify.** Set one effective-split rule for the analysis and serving paths, including active forecast requests and Today comparisons. Specify how the manually maintained CSV reaches those paths. Test the period from session open until a verified refresh and ensure that a pre-split result cannot appear as a current post-split result.
 
 ### MD-03 — Ticker validation checks membership but can miss the user's intent · Medium
 
@@ -88,13 +88,13 @@ The design expects one Kubernetes job per trading session and allows catch-up. C
 
 **Discuss and verify.** Treat the schedule as a trigger and derive due sessions from the local calendar. Set a per-run provider call and retry budget, assign retry ownership, and keep publishes safe to repeat. Exercise a special session, overlapping triggers, and recovery after the host was offline.
 
-## Forecast worker
+## Forecast service
 
 ### FW-01 — A five-date request can require more than five model steps · High
 
 The baseline evidence covers steps one through five. After Monday's market close, a user asks for the next five closes starting Tuesday. If Friday is still the last saved close, the fifth target is six trading steps after Friday. This can happen even before Monday's bar is officially late, while the publication grace period is still running. [Forecast date rules](market-data-and-calendar.md#working-rules-for-the-first-release) · [Test cases and evidence](forecast-worker.md#2-testing-mechanism) · [Beta forecast method](forecast-worker.md#3-beta-forecast-method)
 
-**Addressed in design.** Cap the beta worker at five steps from the last usable close. Show any supported requested dates as a partial forecast. If none fit and a forecast is possible, automatically show the supported near-term dates and explain the difference. [Beta forecast method](forecast-worker.md#3-beta-forecast-method) · [Beta experience](../product/brief.md#beta-experience)
+**Addressed in design.** Cap the beta forecast at five steps from the last usable close. Show any supported requested dates as a partial forecast. If none fit and a forecast is possible, automatically show the supported near-term dates and explain the difference. [Beta forecast method](forecast-worker.md#3-beta-forecast-method) · [Beta experience](../product/brief.md#beta-experience)
 
 **Verify in implementation.** Ask for five new closes just after a session ends while its price is still missing. Check that four supported dates are shown as a partial forecast during the grace period and after it, while freshness allows. Publish the missing close and confirm the same requested dates fit in five steps. Ask for a date next month and check that the app automatically shows a labeled near-term forecast if available. Check that unusable history yields a reason and no forecast.
 
@@ -108,7 +108,7 @@ The baseline uses a symmetric band from the 80th percentile of absolute past mov
 
 The five-stock comparison uses one date range and the current runner saves scores and forecasts. It does not save all the input closes or the exact calendar and data revision behind the run. A later holdout remains important because the score differences are small. [Saved backtest reports](forecast-worker.md#backtest-on-real-prices) · [Beta comparison](forecast-worker.md#3-beta-forecast-method)
 
-**Discuss and verify.** Where permitted, retain the exact input data privately along with a run manifest for the source, dates, adjustment rules, code, dependencies, and model revision. Pass the same calculation to the serving worker and the evaluation harness. Re-run the fixture without network calls and agree on holdout criteria before scoring additional stocks.
+**Discuss and verify.** Where permitted, retain the exact input data privately along with a run manifest for the source, dates, adjustment rules, code, dependencies, and model revision. Use the same calculation in the forecast service and the evaluation harness. Re-run the fixture without network calls and agree on holdout criteria before scoring additional stocks.
 
 ## Database design
 
@@ -116,35 +116,33 @@ The five-stock comparison uses one date range and the current runner saves score
 
 The original admission design recorded the pin and made the job runnable in separate steps. A crash between those writes could leave an unused pin. The per-ticker lock protects rows from cleanup, while the queue write needs the same commit as the pin.
 
-**Addressed in design.** Save the pin and defer the Procrastinate task on the same PostgreSQL connection in one transaction. A successful commit makes both visible together. [Forecast admission](forecast-job-service.md#3-forecast-admission)
-
-**Verify in implementation.** Use PostgreSQL to check that the worker can see accepted jobs and their pins after commit. Force a failure after each write and confirm that rollback leaves neither a pin nor a runnable job.
+**Superseded for the beta.** The analysis service copies the forecast inputs before calling the private forecast API. The earlier design records how to commit a queue entry and its pin together if durable jobs are needed in the future. [Forecast-only flow](component-interactions.md#forecast-only-flow) · [Earlier queue admission](forecast-job-service.md#3-forecast-admission)
 
 ### DB-02 — The worker can finish before the chart is safe to build · High
 
-The database prose says to protect the snapshot until the forecast and chart have captured their inputs. The sequence releases protection after the worker publishes its result. The component design gives chart construction to the analysis service, which may run after the worker publishes. A refresh in between can remove a needed old price or cause the chart to use a different version from the forecast. [Snapshot release sequence](database-design.md#5-read-a-forecasts-exact-inputs) · [Analysis service ownership](component-interactions.md#component-map)
+In the earlier queue design, releasing a price pin after the forecast calculation could leave the chart with prices from a newer snapshot. The chart still needed the same closes as the forecast. [Earlier result handoff](forecast-job-service.md#5-result-handoff-and-lifetime)
 
 ```mermaid
 sequenceDiagram
-    participant W as Forecast worker
-    participant J as Job service
-    participant D as Price database
     participant A as Analysis service
-    W->>J: Publish forecast for snapshot 42
-    J->>D: Release protection for snapshot 42
-    Note over D: Refresh and cleanup can remove old closes
-    A->>D: Request history for the forecast chart
-    D-->>A: Some snapshot 42 closes may be gone
+    participant D as Price database
+    participant F as Forecast API
+    A->>D: Read current snapshot and exact closes together
+    D-->>A: Snapshot 42 and its dated closes
+    A->>F: Forecast from the supplied closes
+    Note over D: Refresh publishes snapshot 43
+    F-->>A: Bands calculated from snapshot 42
+    A->>A: Build chart from the same closes kept in memory
 ```
 
-**Discuss and verify.** Decide whether the job result carries the chart's history, or whether the analysis service protects the history until it has built the chart. Give one component responsibility for releasing protection. Test a finished forecast followed by a split, cleanup, and delayed chart retrieval.
+**Addressed in design.** The analysis service builds the chart from the same in-memory copy of the prices it sent for calculation. Test a refresh and cleanup while the call is in progress. Verify that the chart and forecast still share the original input, subject to the effective-split rule. [Consistent forecast input read](database-design.md#5-read-a-forecasts-exact-inputs)
 
 ### DB-03 — Version and lock guarantees need a real PostgreSQL test · Medium
 
-The proposed schema stores current and retired versions in separate tables. It requires non-overlapping ranges and a single consistent read, but it leaves the enforcement path to implementation. The example query only reads current prices. PostgreSQL's default Read Committed isolation can show different committed states to two consecutive queries, so splitting the snapshot read into multiple queries can break the assumptions. [Schemas](database-design.md#3-proposed-table-schemas) · [Verification plan](database-design.md#6-cleanup-and-verification) · [PostgreSQL isolation](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED)
+PostgreSQL's default Read Committed isolation can show different committed states to consecutive queries. A reader can mix an old snapshot ID and a newer set of prices if it reads them in separate statements while the refresh publishes. [Schemas](database-design.md#3-proposed-table-schemas) · [PostgreSQL isolation](https://www.postgresql.org/docs/current/transaction-iso.html#XACT-READ-COMMITTED)
 
-**Discuss and verify.** Assign one writer to enforce version ordering and range rules across both tables. Exercise the actual migrations, per-ticker lock, and pinned read against PostgreSQL using two independent connections. Check wrong-ticker references, duplicate retries, cleanup racing with admission, and a rollback during split publication.
+**Verify in implementation.** Exercise the migrations, per-ticker publish lock, and single-statement snapshot read against PostgreSQL using independent connections. Check wrong-ticker references, a refresh racing with the read, and a rollback during split publication. [Verification plan](database-design.md#6-cleanup-and-verification)
 
-### DB-04 — A price refresh finishes while a forecast is waiting · Parked
+### DB-04 — A price refresh finishes while a forecast is in progress · Parked
 
-A new close can arrive after a job is accepted and before the worker starts. Using the newer close could turn a partial forecast into a full one. Defer deciding whether to read the latest verified history at worker start and recalculate coverage. Use the assigned snapshot and selected dates for the current job-service design. Revisit this if refresh timing regularly limits coverage in the beta. [Forecast-only flow](component-interactions.md#forecast-only-flow)
+A new close can arrive after the analysis service reads the history and before the forecast returns. The call uses its original closes and dates. A fresh request can use the new close and may return fuller coverage. Revisit this if refresh timing regularly limits beta coverage. [Forecast-only flow](component-interactions.md#forecast-only-flow)

@@ -6,6 +6,7 @@ Read AGENTS.md, the agreed design, the implementation brief, and the code under 
 Critically review the test plan, your results, and the requester's assumptions. Follow sound engineering practices for correctness, reliability, security, and maintainability. Choose verification tools that fit the project and target environment.
 
 Use .agents/skills/python-testing-patterns/SKILL.md when writing or updating Python tests. Use .agents/skills/python-anti-patterns/SKILL.md when reviewing Python code and tests. Use .agents/skills/user-story/SKILL.md when turning product behavior into testable examples.
+Use .agents/skills/yfinance-data/SKILL.md when verifying yfinance-specific behavior, including date ranges, timestamps, and missing or empty provider responses.
 
 Use repeatable fixtures for the core checks. For forecast changes, check trading-date alignment, stale and missing data, and whether later prices stayed out of the model input when those cases apply. Distinguish fixture results from checks run with real data or a target deployment.
 

@@ -70,6 +70,13 @@
       "sourceType": "github",
       "skillPath": "skills/user-story-splitting/SKILL.md",
       "computedHash": "524e51020604e8acb9d21a05ecb71b649ceabdc982f2b9c081fcfe076ca6470a"
+    },
+    "yfinance-data": {
+      "source": "himself65/finance-skills",
+      "commit": "a0850786e72aa23b92862f9f1635b0de506fe206",
+      "sourceType": "github",
+      "skillPath": "plugins/market-analysis/skills/yfinance-data/SKILL.md",
+      "computedHash": "750aea542970ba0878c79c34b73025a85d7f6d827df85df05d0fc6e30c81f566"
     }
   }
 }

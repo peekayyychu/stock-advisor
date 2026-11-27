@@ -20,6 +20,8 @@ A tester can ask about a supported stock such as Infosys. The NIFTY 50 members f
 
 The beta's Today view shows one snapshot per stock. Charts show daily closes. A chart of movement within the current session is a later feature candidate.
 
+When the market is closed, show the last verified closing price and its trading date. Say **Market closed today** when the NSE calendar has no session scheduled for the day. Outside the hours of a scheduled session, say **Market closed**. If the closing price for the latest session is still pending and a newer quote is available, show it as **Last available price** with its actual timestamp.
+
 When the forecast can cover only some requested dates, show those dates as a **partial forecast**. When none of the requested dates fit, automatically show a clearly labeled **near-term forecast** if one is available. In both cases, explain which dates the user asked for, what the forecast actually covers, and why the coverage changed. If the saved history fails the forecast checks or there are no supported future dates, show why the forecast is unavailable and the last usable close date when available.
 
 ```mermaid

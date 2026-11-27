@@ -1,8 +1,10 @@
 # Forecast Job Service
 
+**Superseded for the beta.** This page records the durable queue option. The beta sends forecast inputs directly to a [private forecast API](forecast-worker.md) and receives the result on the same call. Revisit this option if accepted forecasts need to survive the original request or a process restart.
+
 ## 1. Problem statement
 
-When a user requests a forecast, the analysis service selects the trading dates and the version of daily prices the forecast will use. The worker may start later, after a price refresh. The job service needs to make the forecast available to the worker and protect that exact price snapshot until the worker and chart have captured the inputs they need. An accepted job must have both a runnable queue entry and the record that protects its assigned history. If either write fails, the request fails admission and neither record should remain. [Component interactions](component-interactions.md#forecast-only-flow) · [Snapshot storage](database-design.md#5-read-a-forecasts-exact-inputs)
+When a user requests a forecast, the analysis service selects the trading dates and the version of daily prices the forecast will use. The worker may start later, after a price refresh. The job service needs to make the forecast available to the worker and protect that exact price snapshot until the worker and chart have captured the inputs they need. An accepted job must have both a runnable queue entry and the record that protects its assigned history. If either write fails, the request fails admission and neither record should remain.
 
 ## 2. Queue decision
 
@@ -10,15 +12,15 @@ Use **Procrastinate**, a Python task-queue library backed by PostgreSQL. It uses
 
 ## 3. Forecast admission
 
-Use the existing typed worker request. It contains the application's `job_id`, the assigned `snapshot_id`, the ordered `selected_dates`, and method and preprocessing versions. The application keeps its job ID across the pin, worker request, and result. Procrastinate's queue ID is internal. Personal inputs stay outside this payload. [Forecast worker request and result](forecast-worker.md#4-worker-request-and-result)
+The queued design's worker request contains the application's `job_id`, the assigned `snapshot_id`, the ordered `selected_dates`, and method and preprocessing versions. The application keeps its job ID across the pin, worker request, and result. Procrastinate's queue ID is internal. Personal inputs stay outside this payload.
 
-Compute the fixed deadline once when admission begins, before waiting for the admission lock. It covers that wait, queue time, execution, and any automatic retry. Store it as durable job metadata alongside the typed worker request. The analysis service can stop waiting sooner. Within one short PostgreSQL transaction, take the queue-wide admission lock, then take the existing per-ticker lock. The admission lock serializes forecast admissions across tickers. Check the queue limit, the time remaining, and whether the assigned snapshot can still be protected before writing the pin or task. [Snapshot storage](database-design.md#5-read-a-forecasts-exact-inputs) · [Forecast-only flow](component-interactions.md#forecast-only-flow)
+Compute the fixed deadline once when admission begins, before waiting for the admission lock. It covers that wait, queue time, execution, and any automatic retry. Store it as durable job metadata alongside the typed worker request. The analysis service can stop waiting sooner. Within one short PostgreSQL transaction, take the queue-wide admission lock, then take the existing per-ticker lock. The admission lock serializes forecast admissions across tickers. Check the queue limit, the time remaining, and whether the assigned snapshot can still be protected before writing the pin or task.
 
 Count outstanding forecasts in PostgreSQL, including running jobs and delayed retries. The outstanding count enforces the queue cap. For the time check, estimate the wait by counting only ready jobs ahead and running work ahead. Charge each counted job its full, fixed runtime budget for its job class. Add the incoming job's runtime budget and a safety margin, then compare the total with the time left before its deadline using the database clock. The queue cap bounds the count. Runtime budgets, the margin, the queue cap, and the deadline duration remain open pending benchmarks. Use the same budget for jobs in a class and derive queue counts from PostgreSQL for each check.
 
 Check expiry first. Report it if the request has already reached its deadline or the remaining budget is too short for the job even with an empty queue. Otherwise, return overload when the queue is full or its estimated wait leaves too little time for a new forecast. Once admitted, a job that can no longer fit an attempt within its deadline ends as expired. These checks may reject a job that happens to finish faster than the estimate.
 
-On admission, write the snapshot *pin*, a record that tells refresh and cleanup which history an accepted job still needs. Submit the Procrastinate task using the same database connection, then commit. A commit makes both writes visible. A rollback leaves neither. Return the application job handle after commit. [External transaction support](https://procrastinate.readthedocs.io/en/stable/howto/production/external_connection.html)
+On admission, write the snapshot *pin*, which records the job ID, ticker, snapshot ID, and expiry. Refresh and cleanup use it to preserve the close values that belong to the assigned snapshot, including older values replaced by a new publication. Submit the Procrastinate task using the same database connection, then commit. A commit makes both writes visible. A rollback leaves neither. Return the application job handle after commit. [External transaction support](https://procrastinate.readthedocs.io/en/stable/howto/production/external_connection.html)
 
 ```mermaid
 sequenceDiagram
@@ -86,7 +88,30 @@ flowchart LR
 
 Start with one worker process and Procrastinate concurrency set to `1`. The deployment controls the number of worker processes, and Procrastinate controls how many jobs each process can run at once. Two workers with concurrency `1` can run two different jobs at the same time. Each process keeps its forecast inputs and intermediate values in its own memory. A Python thread semaphore limits access within one process. Use PostgreSQL and Procrastinate's claim operation to coordinate across worker processes. [Procrastinate concurrency](https://procrastinate.readthedocs.io/en/stable/howto/production/concurrency.html) · [Python threading](https://docs.python.org/3/library/threading.html)
 
-## 5. Verification and open decisions
+## 5. Result handoff and lifetime
+
+Keep the separate forecast worker and the bounded PostgreSQL queue. The analysis service waits by job ID while the original chat request is open. The worker publishes the forecast for that request, and the analysis service uses it to send the chart data to the browser.
+
+Keep each result for a short time after publication. The time to live (TTL) clears unread results even if the API stops or the stream disconnects. The normal path reads the result once. Browser **Retry** goes through the normal access and quota checks and creates a fresh job. [Interrupted forecast](component-interactions.md#interrupted-forecast)
+
+```mermaid
+sequenceDiagram
+    participant A as Analysis service
+    participant J as Forecast job service
+    participant W as Forecast worker
+    A->>J: Submit forecast and receive job ID
+    W->>J: Publish short-lived result for job ID
+    alt Original request is still waiting
+        A->>J: Read result by job ID
+        J-->>A: Return result for chart delivery
+    else Request ended before reading
+        Note over J: Result expires after its TTL
+    end
+```
+
+Redis is a candidate for storing the short-lived result. Choose the result store, expiry duration, and write and acknowledgment order together. The chart must have access to the exact closes from the assigned snapshot when the pin is released. [Chart handoff review](design-review.md#db-02--the-worker-can-finish-before-the-chart-is-safe-to-build--high)
+
+## 6. Verification and open decisions
 
 - Against PostgreSQL, submit a forecast and inspect the pin and task from a separate connection. Verify that neither is visible before commit, both are visible after commit, and the worker can read the assigned snapshot after a newer one is published.
 - Force submission to fail after the pin write. Also roll back after both writes have run. Verify in each case that neither record is visible to another connection and that the service returns an error instead of a job handle.
@@ -94,4 +119,5 @@ Start with one worker process and Procrastinate concurrency set to `1`. The depl
 - Enqueue A, B, and C in order. Make A fail temporarily and delay its retry. Verify that B can claim while A is delayed, then that A is claimed before C once A is ready. In a separate PostgreSQL check, run two worker processes and verify that they cannot both claim the same queued job.
 - Use controlled deadlines to exercise expiry at claim, before retry, and at result publication. Check that a late or obsolete claim cannot publish. Make a temporary failure and stalled-worker recovery occur on the same job and verify they share one retry allowance. Verify that a permanent error or a valid unavailable response uses none.
 - Stop the worker before a result commits. If recovery can retry, verify that it uses the original job ID, snapshot, dates, and deadline even after a price refresh. Stop the worker after a result commits but before the queue records completion. Verify that recovery reconciles the committed result without repeating the forecast or publishing a duplicate.
-- The next checkpoint covers result storage and queue acknowledgment, how the analysis service retrieves the result, and retention. Settle when successful jobs can release a pin while keeping the exact prices available for the chart. [Execution plan](../execution-plan.md#forecast-job-service-design-order) · [Chart handoff review](design-review.md#db-02--the-worker-can-finish-before-the-chart-is-safe-to-build--high)
+- Let a result publish after the API stops waiting. Verify that the result expires without a reader. Verify that a subsequent user **Retry** creates a fresh job through the normal access and quota checks.
+- If this option is revisited, settle result storage, the expiry duration, queue acknowledgment, and successful pin release.

@@ -21,11 +21,13 @@ This keeps the PM skills listed below and the installed engineering skills. It u
 
 ## Skills by role
 
+For Yahoo Finance work, use the [yfinance-data skill](../.agents/skills/yfinance-data/SKILL.md). Include its path in briefs for roles working on the provider.
+
 | Role | Skills |
 |---|---|
 | Product manager | `problem-statement`, `jobs-to-be-done`, `proto-persona`, `discovery-interview-prep`, `prioritization-advisor`, `user-story`, and `workshop-facilitation`. |
 | High-level designer | `architecture-designer` for system structure, deployment, and tradeoffs. |
-| Low-level designer | `architecture-designer` for shared boundaries, `python-design-patterns` for Python components, and `frontend-design` for screens and interactions. |
+| Low-level designer | `architecture-designer` for shared boundaries, `python-design-patterns` for Python components, `frontend-design` for screens and interactions, and `yfinance-data` for Yahoo Finance provider design. |
 | Coding coordinator | Uses the agreed designs and acceptance criteria to assign work and review the integrated result. |
-| Coding agent | `frontend-design` for UI implementation, `python-design-patterns` for Python implementation and refactoring, and `python-anti-patterns` for Python review. |
-| Testing agent | `python-testing-patterns` for writing Python tests, `python-anti-patterns` for review, and `user-story` for turning acceptance criteria into test cases. |
+| Coding agent | `frontend-design` for UI implementation, `python-design-patterns` for Python implementation and refactoring, `python-anti-patterns` for Python review, and `yfinance-data` for code that fetches or normalizes Yahoo Finance data. |
+| Testing agent | `python-testing-patterns` for writing Python tests, `python-anti-patterns` for review, `user-story` for turning acceptance criteria into test cases, and `yfinance-data` for verifying Yahoo Finance integration behavior. |
