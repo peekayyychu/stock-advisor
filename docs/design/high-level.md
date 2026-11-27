@@ -117,4 +117,4 @@ See [Component Boundaries and Interactions](component-interactions.md) for compo
 
 Shared contracts must define source snapshot identity, trading session and timezone semantics, units and currency, forecast deadlines, and typed failures. Every application DTO includes the same required, nullable `error` field. [Shared error format](component-interactions.md#shared-error-format)
 
-Set quantitative quality, latency, staleness, and load thresholds from phase-one measurements before admitting beta traffic. Choose private access tooling and the beta data source before inviting external users.
+Set quantitative forecast quality, forecast input staleness, latency, and load thresholds from phase-one measurements before admitting beta traffic. Choose private access tooling and the beta data source before inviting external users.

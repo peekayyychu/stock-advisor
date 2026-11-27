@@ -20,6 +20,8 @@ A tester can ask about a supported stock such as Infosys. The NIFTY 50 members f
 
 The beta's Today view shows one snapshot per stock. Charts show daily closes. A chart of movement within the current session is a later feature candidate.
 
+During a scheduled session, Today can show delayed prices. Show the latest usable price with its source timestamp, or fall back to the last verified close and its trading date. [Today design](../design/current-price.md)
+
 When the market is closed, show the last verified closing price and its trading date. Say **Market closed today** when the NSE calendar has no session scheduled for the day. Outside the hours of a scheduled session, say **Market closed**. If the closing price for the latest session is still pending and a newer quote is available, show it as **Last available price** with its actual timestamp.
 
 When the forecast can cover only some requested dates, show those dates as a **partial forecast**. When none of the requested dates fit, automatically show a clearly labeled **near-term forecast** if one is available. In both cases, explain which dates the user asked for, what the forecast actually covers, and why the coverage changed. If the saved history fails the forecast checks or there are no supported future dates, show why the forecast is unavailable and the last usable close date when available.
@@ -60,8 +62,7 @@ Add fundamental and technical analysis to support longer-term stock research. Ke
 
 ## Open decisions
 
-- Decide how fresh the current-session view needs to be. A timestamped hourly update is the starting proposal.
-- Verify whether the beta's data source covers the selected stocks at the required freshness.
+- Verify whether the beta's data source covers the selected stocks and permits the intended use.
 
 ## What to learn from testers
 

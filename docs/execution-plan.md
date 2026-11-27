@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Current phase:** Technical design. **Current checkpoint:** Today price snapshot. The standalone forecast experiments have run. The other phases below are planned. [Product brief](product/brief.md) · [Component design order](design/component-interactions.md#low-level-design-order)
+**Current phase:** Technical design. **Current checkpoint:** Analysis service, chat, and charts. The standalone forecast experiments have run. The other phases below are planned. [Product brief](product/brief.md) · [Component design order](design/component-interactions.md#low-level-design-order)
 
 ```mermaid
 flowchart LR
@@ -16,8 +16,8 @@ flowchart LR
 | Beta scope and architecture | Documented | Agree on the three stock views, component responsibilities, and the overall request flow. [Product brief](product/brief.md) · [High-level design](design/high-level.md) |
 | Market data and price storage | Documented | Define trading dates, scheduled refresh, handling for gaps and splits, and the PostgreSQL read that supplies one coherent set of closes. [Market data](design/market-data-and-calendar.md) · [Database design](design/database-design.md) |
 | Private forecast service | Documented | Define the forecast method, coverage limits, JSON request and result, and overload and interruption behavior. Use host measurements to set numeric capacity and timeout limits. [Forecast service](design/forecast-worker.md) |
-| Current-price updates | In progress | Define the Today price snapshot, how to read it while the market is open, and what to show when it is delayed or missing. [Today price design](design/current-price.md) |
-| Analysis service, chat, and charts | Planned | Define the three tool contracts and the stream to the browser. Show available results independently, label forecast coverage, and keep chart series out of the LLM context. |
+| Current-price updates | Documented | Today accepts delayed prices with their source timestamps. A missing quote falls back to the last verified close when available. [Today price design](design/current-price.md) |
+| Analysis service, chat, and charts | Next | Define how the agent requests each view and how the API streams results to the browser. Show available results independently, label forecast coverage, and keep chart series out of the LLM context. |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
