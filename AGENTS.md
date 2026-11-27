@@ -8,23 +8,34 @@ The lead agent delegates substantial tasks to the named roles in `.codex/agents/
 
 Give each agent a focused brief with the relevant docs, agreed decisions, and expected result. For design, explain consequential choices in plain language and discuss them with the requester before recording a decision. Include Mermaid diagrams for interactions and data flows. The lead agent integrates and verifies the work before reporting back.
 
+### Updating Agent Instructions
+
+When the requester asks to change a specific agent’s instructions, the lead agent may edit `developer_instructions` in that role’s TOML file. Keep the change scoped to the requested role and behavior. Update the local source in `codex-agents/` and sync that role’s installed definition in `.codex/agents/`. If the local source is missing, use the installed definition as the starting point. If the installed definition is read-only, update the source and report that the installed copy still needs syncing. See the [agent setup workflow](docs/agent-workflow.md#project-setup) for where these files are kept.
+
 ## Project Structure
 
-- `scripts/download_models.py` is the project’s Python entry point. It downloads and loads Amazon Chronos Bolt Small for forecasting and FinBERT for sentiment analysis, both on CPU.
+Stock Advisor is a planned chat app for researching NSE-listed stocks. The checkout contains product and design documents plus standalone development scripts. See the [execution plan](docs/execution-plan.md) for the current phase.
+
+- `scripts/download_models.py` is a utility that warms the local Hugging Face cache by loading Amazon Chronos Bolt Small and FinBERT on CPU.
+- `scripts/smoke_forecast.py` runs Chronos on synthetic closing prices and checks the forecast quantiles.
+- `scripts/backtest_forecast.py` compares Chronos and last-close forecasts against historical NSE closing prices and writes reports to `backtest-results/`.
+- `scripts/install_codex_assets.py` installs and updates project-local Codex roles and skills.
 - `requirements.txt` lists Python dependencies and configures the PyTorch CPU wheel index.
-- Model weights are downloaded into the local Hugging Face cache. Keep downloaded weights and virtual environments out of commits.
+- Keep downloaded weights and virtual environments out of commits.
 
 ## Development Commands
 
-Run these commands from the repository root with your Python environment activated.
+Run these commands from the repository root with your Python environment activated. Use `python3` if that is the command available in your environment.
 
 - `python -m pip install -r requirements.txt` installs the dependencies.
-- `python scripts/download_models.py` loads both models and warms the cache. The first run requires network access and enough disk space for the model weights. Successful execution can be quiet because the script does not print model output.
-- `python -m py_compile scripts/download_models.py` checks Python syntax without importing dependencies or downloading models. The project has no separate build step.
+- `python scripts/download_models.py` warms the model cache. The first run requires network access and disk space for the weights.
+- `python scripts/smoke_forecast.py` checks that Chronos returns finite, ordered quantiles with the expected shape.
+- `python scripts/backtest_forecast.py --help` lists backtest arguments. Running a backtest requires access to Yahoo Finance and the Chronos model.
+- `python -m py_compile scripts/*.py` checks script syntax without importing dependencies or downloading models.
 
 ## Coding Style
 
-Use four spaces for indentation and `snake_case` for modules, functions, and variables. Keep executable script logic in `main()` and call it under an `if __name__ == "__main__":` guard so importing the module does not trigger model downloads. No formatter or linter is configured.
+Use four spaces for indentation and `snake_case` for modules, functions, and variables. Keep executable script logic in `main()` and call it under an `if __name__ == "__main__":` guard so model downloads and other script actions run only when invoked. No formatter or linter is configured.
 
 ## Testing
 
@@ -32,4 +43,4 @@ The repository has no test suite or coverage threshold. Use the syntax check for
 
 ## Commits and Pull Requests
 
-Git history is unavailable in this checkout. Use short, imperative commit subjects such as “Update FinBERT model loading.” In pull requests, explain what changed, list the verification commands you ran, and link any related issue. Call out changes to model IDs, dependencies, or runtime requirements.
+Use short, imperative commit subjects such as “Update FinBERT model loading.” In pull requests, explain what changed, list the verification commands you ran, and link any related issue. Call out changes to model IDs, dependencies, or runtime requirements.

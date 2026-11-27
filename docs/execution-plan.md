@@ -16,7 +16,7 @@ flowchart LR
 | Beta scope and architecture | Documented | Agree on the three stock views, component responsibilities, and the overall request flow. [Product brief](product/brief.md) · [High-level design](design/high-level.md) |
 | Market data and price storage | Documented | Define trading dates, scheduled refresh, handling for gaps and splits, and the proposed PostgreSQL tables for versioned prices. [Market data](design/market-data-and-calendar.md) · [Database design](design/database-design.md) |
 | Forecast worker | Documented | Define the forecast method, five-step limit, partial and near-term coverage, JSON request and result, and expected errors. [Worker contract](design/forecast-worker.md#4-worker-request-and-result) |
-| Forecast job service | In progress | Procrastinate, job states, FIFO claims, and one worker are documented. Settle when jobs retry or expire and when each job can release its price snapshot. [Forecast job service](design/forecast-job-service.md) |
+| Forecast job service | In progress | Queue admission, FIFO retries, and deadline policy are decided. Settle result retrieval, retention, and when each job can release its price snapshot. [Forecast job service](design/forecast-job-service.md) |
 | Current-price updates | Planned | Decide what data the Today view reads, how often it updates, and what to show when it is stale or missing. |
 | Analysis service, chat, and charts | Planned | Define the three tool contracts and the stream to the browser. Show available results independently, label forecast coverage, and keep chart series out of the LLM context. |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
@@ -25,7 +25,7 @@ flowchart LR
 ### Forecast job service design order
 
 1. **Decided.** Use Procrastinate with PostgreSQL. Save the job and its snapshot protection in one transaction. [Forecast admission](design/forecast-job-service.md#3-forecast-admission)
-2. **Documented.** Start with one worker, one job at a time, and FIFO claims for ready jobs. Next, decide what happens when the queue is full, a worker stops, or the job deadline passes. [Job states and worker concurrency](design/forecast-job-service.md#4-job-states-and-worker-concurrency)
+2. **Decided.** Start with one worker, a bounded queue, and FIFO claims for ready jobs, including retries. Allow one automatic retry for a transient failure or a stalled worker if the original deadline still allows it. Use load measurements to set the queue cap, deadline, and runtime budget. [Job states and worker concurrency](design/forecast-job-service.md#4-job-states-and-worker-concurrency)
 3. Specify when to release the snapshot and how the API gets the result it needs to build the chart. Turn the normal and failure paths into checks for implementation.
 
 **Ready to build when** each required beta flow has agreed inputs, outputs, failure behavior, and verification cases. Revisit parked findings when they block the active checkpoint. Scenario sizing remains subject to its beta review gate. [Design review](design/design-review.md) · [Beta access and data](product/brief.md#progress-so-far)

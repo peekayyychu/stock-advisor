@@ -145,8 +145,8 @@ sequenceDiagram
                 W->>J: Publish result or shared error
             end
             J-->>S: Result, failure or still pending
-        else Queue full
-            J-->>S: Overloaded
+        else Queue full or insufficient time before the deadline
+            J-->>S: Typed admission error
         end
         S-->>A: Forecast result with coverage and any limitations, or typed status
     end
@@ -190,7 +190,7 @@ Every application-owned DTO sent as a standalone message carries the [shared `er
 | Analysis tool request | Agent tool or phase-one runner → analysis service | Tool-specific inputs and a canonicalizable ticker. `get_forecast` takes requested dates or a period. The calendar selects dates that fit the beta limit. Scenario parameters are optional and require an explicit loss budget and validated downside assumptions. |
 | Analysis tool result | Analysis service → agent adapter or phase-one runner | A result or typed status for the requested view, with its date or timestamp when available. Forecasts include the requested and returned coverage, whether the forecast is full, partial, or a near-term alternative, and any limitation. Preserve successful views when another requested view is unavailable. |
 | Market snapshot | Market data → analysis service and forecast worker | Immutable snapshot ID, provider and symbol, exchange, INR, ordered completed session dates, explicit adjustment policy, and normalized bars. Return freshness relative to the requested analysis separately from snapshot identity. Retain referenced snapshots for at least the lifetime of accepted jobs. |
-| Forecast job | Analysis service → job service → worker | Job ID, pinned snapshot ID, fixed ordered selected dates, method and revision, and preprocessing version. Claims expire and completion must reject an obsolete claim. Retry transient failures within a bounded policy using the same job inputs. Keep personal inputs out of the job payload. See the [worker contract](forecast-worker.md#4-worker-request-and-result). |
+| Forecast job | Analysis service → job service → worker | Job ID, pinned snapshot ID, fixed ordered selected dates, method and revision, and preprocessing version. The job service keeps the original deadline. An eligible automatic retry uses the same job inputs and the same FIFO queue. Completion must reject an obsolete claim or an expired job. Keep personal inputs out of the job payload. [Worker contract](forecast-worker.md#4-worker-request-and-result) · [Forecast job service](forecast-job-service.md) |
 | Forecast result | Worker → job service → analysis service | Job and snapshot IDs, status, method and revision, preprocessing version, and data-through date when known. Success includes ordered dates covered and finite lower, middle, and upper values in INR. Unavailable or failed results carry the shared error object. Validate the order of the band and middle estimate. |
 | Scenario result | Scenario calculator → analysis service | Explicit loss budget, reference price, downside assumptions, hypothetical whole-share outputs, and calculation basis. Keep this result local to the authorized analysis. |
 | Model summary and browser events | Analysis service and AG-UI adapter → LLM and browser | The LLM receives selected scalar facts and status. Browser events carry an authorized run reference, progress, as-of date, units, series, and authoritative numeric outputs. Keep browser-only payloads out of model-facing tool results and chat history sent to the provider. |

@@ -8,12 +8,33 @@
       "skillPath": "skills/architecture-designer/SKILL.md",
       "computedHash": "425f974f7b0758a7356b5d9cc34a63c05e1ff64ec7477922b590330047b6b164"
     },
+    "autonomous-investigation": {
+      "source": "deanpeters/Product-Manager-Skills",
+      "commit": "476ae12917b8e77609eb956bcc2203a4e4ec857d",
+      "sourceType": "github",
+      "skillPath": "skills/autonomous-investigation/SKILL.md",
+      "computedHash": "943d99a3cb79c78e2f6f01976075edd5d9e82452f59354dc6c240447a32408f3"
+    },
+    "epic-hypothesis": {
+      "source": "deanpeters/Product-Manager-Skills",
+      "commit": "476ae12917b8e77609eb956bcc2203a4e4ec857d",
+      "sourceType": "github",
+      "skillPath": "skills/epic-hypothesis/SKILL.md",
+      "computedHash": "5b90b86a63dbba0d99ca393df4f6194c73b0d67dbb05ecef2317a4181288fce5"
+    },
     "frontend-design": {
       "source": "anthropics/skills",
       "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
       "sourceType": "github",
       "skillPath": "skills/frontend-design/SKILL.md",
       "computedHash": "83485963700bcf11d5bf78118facb301676b69d918fee2e45a95e7f1a2840f6c"
+    },
+    "positioning-statement": {
+      "source": "deanpeters/Product-Manager-Skills",
+      "commit": "476ae12917b8e77609eb956bcc2203a4e4ec857d",
+      "sourceType": "github",
+      "skillPath": "skills/positioning-statement/SKILL.md",
+      "computedHash": "8f04f4105b40d5b96c54241dba363442635b18538cc097b5a9a2667945c65293"
     },
     "python-anti-patterns": {
       "source": "wshobson/agents",
@@ -29,12 +50,26 @@
       "skillPath": "plugins/python-development/skills/python-design-patterns/SKILL.md",
       "computedHash": "bb31c26764cb2bf8f19955e1610e8102509cb1569e1575a413ffb3ada23a3c16"
     },
+    "python-project-structure": {
+      "source": "wshobson/agents",
+      "commit": "c96b5f6552dba32e4492307493ee613581430715",
+      "sourceType": "github",
+      "skillPath": "plugins/python-development/skills/python-project-structure/SKILL.md",
+      "computedHash": "b7d35eb6783ddf2a99c130dc570e47341fd78749024382a6f74d146024404918"
+    },
     "python-testing-patterns": {
       "source": "wshobson/agents",
       "commit": "91ff75307f5668916f3eb77d5ba556266c961376",
       "sourceType": "github",
       "skillPath": "plugins/python-development/skills/python-testing-patterns/SKILL.md",
       "computedHash": "8113c05a831d4872c9294b0df26a335c09af423ee2e23d8b9b6817b300d96796"
+    },
+    "user-story-splitting": {
+      "source": "deanpeters/Product-Manager-Skills",
+      "commit": "476ae12917b8e77609eb956bcc2203a4e4ec857d",
+      "sourceType": "github",
+      "skillPath": "skills/user-story-splitting/SKILL.md",
+      "computedHash": "524e51020604e8acb9d21a05ecb71b649ceabdc982f2b9c081fcfe076ca6470a"
     }
   }
 }
