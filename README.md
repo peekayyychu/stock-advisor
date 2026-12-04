@@ -35,3 +35,25 @@ python -m scripts.yahoo_market_data --dsn 'postgresql:///stock_advisor_yahoo_dev
 ```
 
 The first run imports up to 129 due closes for `INFY`. Later runs fetch newly due closes and gaps in the saved history. The command uses the current time by default. Pass `--as-of` with an explicit UTC offset to replay a past run date. It uses Yahoo's `Close` field with automatic dividend adjustment disabled and records the provider and price basis on the snapshot. An incomplete batch, a reported split in the fetch range, or a change to the last saved close leaves the existing publication in place. [Yahoo history options](https://ranaroussi.github.io/yfinance/reference/yfinance.price_history.html) · [Split verification design](docs/design/market-data-and-calendar.md#stock-splits)
+
+## Run the private forecast service
+
+The forecast service lives in this repository and runs as its own container. It takes a copied price window and target dates from the caller and uses the same last-close calculation as the backtest. It has one calculation slot and needs no database, Yahoo Finance credentials, or model weights. [Request and response contract](docs/design/forecast-worker.md#4-forecast-api-request-and-result)
+
+```sh
+docker compose up --build --wait forecast
+docker compose ps forecast
+```
+
+Compose runs the service on an internal network with no published host port. Services on that network can call `http://forecast:8000/forecast`. Compose checks `GET /healthz` for readiness. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/)
+
+To run the API locally on loopback and exercise the contract tests with Python 3.12, install the service and test dependencies. In a separate terminal, run the tests against the in-process application.
+
+```sh
+python -m pip install -r requirements-forecast.txt 'httpx>=0.28,<1'
+python -m uvicorn stock_advisor.forecast.api:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+```sh
+python -m unittest discover -s tests -p test_forecast_api.py -v
+```

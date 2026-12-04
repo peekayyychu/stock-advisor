@@ -5,10 +5,15 @@ from datetime import date, datetime, timedelta, timezone
 from io import StringIO
 from math import isfinite
 from pathlib import Path
-from statistics import mean, quantiles
+from statistics import mean
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import NamedTuple
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from stock_advisor.forecast.baseline import forecast_last_close
 
 
 LOOKBACK = 128
@@ -100,13 +105,7 @@ def forecast_chronos(model, closes):
 
 
 def forecast_baseline(closes):
-    last_close = closes[-1]
-    bands = []
-    for step in range(1, HORIZON + 1):
-        moves = [abs(end / start - 1) for start, end in zip(closes, closes[step:])]
-        radius = last_close * quantiles(moves, n=5, method="inclusive")[-1]
-        bands.append((max(0.0, last_close - radius), last_close, last_close + radius))
-    return bands
+    return forecast_last_close(closes, HORIZON)
 
 
 def score_band(actual, forecast):

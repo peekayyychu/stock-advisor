@@ -1,0 +1,14 @@
+services:
+  forecast:
+    build:
+      context: .
+      dockerfile: docker/forecast.Dockerfile
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+networks:
+  default:
+    internal: true

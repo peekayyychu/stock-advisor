@@ -1,0 +1,8 @@
+**
+!requirements-forecast.txt
+!stock_advisor/
+stock_advisor/*
+!stock_advisor/__init__.py
+!stock_advisor/forecast/
+!stock_advisor/forecast/*.py
+**/__pycache__/
