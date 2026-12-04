@@ -10,7 +10,7 @@ Target zero additional spend and a local workflow that works with synthetic data
 
 ## System flow
 
-The chat agent selects separate tools for history, the latest available price, and a forecast. A request can use more than one tool, and each view returns its own data or status. The flow below covers the forecast branch. [Analysis request and response](component-interactions.md#analysis-request-and-response)
+The history-chart tool fetches both saved closes and the latest available price. A Today-only request can use the current-price tool. The agent calls the forecast tool when the user asks for an outlook. Each view can show its own result or status. The flow below covers the forecast branch. [Analysis request and response](component-interactions.md#analysis-request-and-response)
 
 ```mermaid
 flowchart LR
@@ -25,16 +25,16 @@ flowchart LR
     Tool -->|"If enabled, apply scenario inputs"| Risk["Risk calculator"]
     Risk -->|"Hypothetical sizing"| Tool
     Tool -->|"Compact summary"| Agent
-    Tool -->|"Chart data from the same closes and forecast bands"| Agent
+    Tool -->|"Widget built from the same closes and forecast bands"| Agent
     Agent -->|"Prompt with compact summary"| Model["Configured LLM"]
     Model -->|"Explanation"| Agent
-    Agent -->|"AG-UI text, progress and charts"| Browser
+    Agent -->|"AG-UI text, progress and unchanged widget payloads"| Browser
 ```
 
-1. The browser authenticates the invitee and opens an AG-UI stream to the API. Pydantic AI extracts a ticker and horizon, asks for clarification where needed, and calls a typed analysis tool.
+1. The browser authenticates the invitee and opens an AG-UI stream to the API. Pydantic AI extracts the ticker and requested views, asks for clarification where needed, and calls the matching typed tools.
 2. The analysis tool resolves the symbol and reads the saved closes and their snapshot ID together from PostgreSQL. Market data and calendar uses the server's request time and the forecast step limit to select target dates and trading steps. The tool keeps the closes in memory for the chart and sends the forecast inputs to the private forecast API. A scheduled refresh supplies saved prices independently of requests. [Forecast-only flow](component-interactions.md#forecast-only-flow) · [Scheduled jobs](scheduled-jobs.md)
 3. The forecast API calculates a middle estimate and price band for each target from the supplied closes. The chat API awaits the HTTP response within the request deadline. A busy service or interrupted call returns a status for the forecast view. **Retry** starts a fresh authorized request. A deterministic Python risk engine computes any enabled scenario output using explicit inputs. [Interrupted forecast](component-interactions.md#interrupted-forecast)
-4. The API sends a compact result to the LLM for explanation. It sends the same historical closes, forecast bands, and authoritative numeric results directly to the browser through structured events. Raw arrays stay outside the LLM context and model-facing tool history.
+4. The API gives the LLM compact facts and status with instructions for the selected tool. The API forwards the tool's validated widget payload unchanged to the browser in a structured event. If a forecast is unavailable, chat explains the reason. Widget payloads stay outside the LLM context and model-facing tool history.
 
 Use one repository with a chat API, a private forecast API, and a scheduled price refresh. Keep the forecast calculation callable as a Python function and exercise the same JSON contract in phase-one testing. Keep the LLM, market-data provider, and forecast client behind small interfaces. Gemini free tier is optional. Evaluate open-weight local chat models on tool calling and concurrent host resource use before making one the default.
 

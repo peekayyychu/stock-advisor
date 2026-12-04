@@ -5,3 +5,14 @@ Stock Advisor is an open-source chat app we’re building for people researching
 This is also a learning project about designing, deploying, and operating a service on existing hardware with no additional spend.
 
 See the [execution plan](docs/execution-plan.md) for the current phase and what comes next.
+
+## Run the market-data demo
+
+Use Python 3.9 or later and an empty local PostgreSQL development database. The demo applies the migrations, imports a labeled synthetic price history for Infosys (`INFY`), and prints the snapshot and dated closes as JSON. It uses a fixed sample calendar with a holiday and a special session and runs without network access to a price provider.
+
+```sh
+python -m pip install -r requirements-market-data.txt
+python -m scripts.market_data_demo --dsn 'postgresql:///stock_advisor_dev'
+```
+
+The demo also accepts the DSN through `STOCK_ADVISOR_DATABASE_URL`. To run both the calendar and database checks, set `STOCK_ADVISOR_TEST_DATABASE_URL` to a test database where the connection role can create schemas, then run `python -m unittest discover -s tests -v`.

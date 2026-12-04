@@ -18,9 +18,9 @@ flowchart LR
         Quotes["Current quote read path"]
         Risk["Scenario calculator"]
         Access -->|"Authorized run"| Agent
-        Agent -->|"History, current price, or forecast tool request"| Analysis
+        Agent -->|"History chart with Today, Today only, or forecast tool request"| Analysis
         Analysis -->|"Ticker lookup, history, and forecast dates"| Market
-        Analysis -->|"Today view only"| Quotes
+        Analysis -->|"Today price read"| Quotes
         Analysis -->|"Optional scenario inputs"| Risk
         Risk -->|"Scenario result"| Analysis
     end
@@ -29,7 +29,7 @@ flowchart LR
     Forecast["Private CPU forecast service"]
     Refresh["Scheduled price refresh"]
     Browser -->|"Authenticated chat request"| Access
-    Agent -->|"AG-UI stream with typed chart data"| Browser
+    Agent -->|"AG-UI stream with tool-produced widgets"| Browser
     Agent -->|"Messages and compact tool summary"| LLM
     LLM -->|"Clarification, tool call or explanation"| Agent
     Refresh -->|"Request due daily bars"| Provider
@@ -44,8 +44,8 @@ flowchart LR
 |---|---|---|
 | Chat and charts | Conversation UI, progress, error display, and charts rendered from structured data | Sends user messages. Consumes AG-UI text, progress, and chart events. |
 | Access and session policy | Invite enrollment and revocation, authenticated run ownership, per-user quotas, and feature authorization | Supplies an authenticated principal and allowed capabilities before a run starts. |
-| Agent and AG-UI adapter | Intent extraction, clarification, typed tool selection and invocation, and browser stream | Uses the existing chat model to choose the requested tools. Gives the LLM compact results and sends authoritative chart and scenario data to the browser. |
-| Analysis service | Validation and orchestration for each requested view | Accepts one typed tool request per view. For a forecast, keeps the price window in memory through the private HTTP call and builds the chart from that copy. The phase-one runner can call the same operations without chat. |
+| Agent and AG-UI adapter | Intent extraction, clarification, typed tool selection and invocation, per-tool instructions, and browser stream | Gives the LLM compact results and forwards validated widget payloads unchanged to the browser. |
+| Analysis service | Validation, orchestration, and widget assembly for each tool | Combines Earlier and Today in the history-chart tool. For a forecast, keeps the price window in memory through the private HTTP call and builds the chart from that copy. The phase-one runner can call the same operations without chat. |
 | Market data and calendar | Canonical symbol lookup, NSE sessions, snapshot identity, and freshness rules | Reads a coherent price window from PostgreSQL. Provides the snapshot ID, data-through session, freshness outcome, and target dates with trading-step offsets. |
 | Current quote read path | Latest available price and market status for the Today view | Returns a timestamped quote, a dated saved close, or an unavailable status. Uses the [Today display and fallback rules](current-price.md). |
 | Scheduled price refresh | Provider calls, price validation, missed-session recovery, and split checks | Publishes checked daily bars and updates the current snapshot after the close and publication grace period. |
@@ -57,13 +57,13 @@ These are logical boundaries. Market lookup, analysis, scenario calculation, and
 
 ## Analysis request and response
 
-The existing chat LLM selects one or more tools during intent extraction. The API validates each typed request and verifies the ticker with `lookup_stock()` before reading data. Ask for clarification if the stock is ambiguous or if a selected tool needs a missing input. A missing input for one view can leave other views usable. If someone asks about an index, explain that the beta covers individual stocks.
+The existing chat LLM selects tools during intent extraction and follows instructions specific to each tool's result. The API validates each typed request and verifies the ticker with `lookup_stock()` before reading data. Ask for clarification if the stock is ambiguous or if a selected tool needs a missing input. A missing input for one view can leave other views usable. If someone asks about an index, explain that the beta covers individual stocks. [Analysis and chat design](analysis-and-chat.md)
 
 | Tool | Inputs | Result |
 |---|---|---|
-| `get_price_history` | Ticker and requested history range | Saved daily closes in INR for the range, with the date through which history is available. |
-| `get_current_price` | Ticker | Latest available stock price in INR, market status, quote timestamp or closing date, and the change from the previous close when comparable. Returns unavailable when no price can be shown. |
-| `get_forecast` | Ticker and requested forecast dates or period | Forecast bands in INR with the requested and returned dates, any limits, and the input data-through date, or a typed reason when unavailable. Can stream progress while the private forecast call is in flight. |
+| `get_price_history` | Ticker and requested history range | Price widget with saved daily closes in INR and the Today update from the current quote read path. Each part carries its own date, timestamp, or unavailable status. |
+| `get_current_price` | Ticker | Latest available stock price in INR, market status, quote timestamp or closing date, and the change from the previous close when comparable. Use for a Today-only request. |
+| `get_forecast` | Ticker and requested forecast dates or period | Forecast widget with bands in INR, requested and returned dates, limits, and the input data-through date. When unavailable, return a typed reason for chat. Can stream progress while the private forecast call is in flight. |
 
 ```mermaid
 sequenceDiagram
@@ -81,31 +81,40 @@ sequenceDiagram
         A->>A: Use chat model to select tools
         alt Ticker is ambiguous
             A-->>U: Clarify the stock
-        else One or more views selected
+        else One or more tools selected
             loop For each selected tool
                 A->>S: Typed tool request
                 S->>M: Validate ticker
                 alt Missing or invalid inputs for this view
                     S-->>A: Clarification or typed error
-                else History requested
+                else History chart requested
                     S->>M: Read saved closes for the range
                     M-->>S: Daily closes or unavailable
-                    S-->>A: History result or status
-                else Today requested
+                    S->>Q: Read the Today update for the same ticker
+                    Q-->>S: Timestamped quote, dated close, or unavailable
+                    S-->>A: Price widget for available data and compact facts
+                    A-->>U: Forward the widget payload unchanged when present
+                else Today only requested
                     S->>Q: Read latest available quote
                     Q-->>S: Timestamped quote, dated close, or unavailable
                     S-->>A: Current price result or status
+                    A-->>U: Deliver Today result or status
                 else Forecast requested
                     S->>S: Run forecast-only flow
-                    S-->>A: Forecast result or status
+                    alt Forecast available
+                        S-->>A: Forecast widget and compact coverage facts
+                        A-->>U: Forward the widget payload unchanged
+                    else Forecast unavailable
+                        S-->>A: Typed forecast reason
+                        A-->>U: Explain the reason in chat
+                    end
                 end
-                A-->>U: View-specific payload or status
             end
         end
     end
 ```
 
-A request for last month's history and the next five sessions selects the history and forecast tools. If the forecast cannot run because the latest closes are late, the analysis service still returns the available history. The interface can show the chart alongside the forecast's unavailable status. Each view carries its own date or timestamp. The browser gets structured series and numbers, and the LLM gets compact facts for its explanation.
+For a request about Infosys over the last month, today, and the next five sessions, the agent calls the history-chart and forecast tools. The history-chart tool includes Today, so the agent makes one Today read through that tool. If the forecast is unavailable, the chat states the reason and the price widget stays visible. The adapter can add stream metadata around a widget. The LLM receives only compact facts and status from each tool.
 
 ### Forecast-only flow
 
@@ -180,13 +189,13 @@ Every application-owned DTO sent as a standalone message carries the [shared `er
 | Contract | Producer → consumer | Required semantics |
 |---|---|---|
 | Analysis tool request | Agent tool or phase-one runner → analysis service | Tool-specific inputs and a canonicalizable ticker. `get_forecast` takes requested dates or a period. The calendar selects dates that fit the beta limit. Scenario parameters are optional and require an explicit loss budget and validated downside assumptions. |
-| Analysis tool result | Analysis service → agent adapter or phase-one runner | A result or typed status for the requested view, with its date or timestamp when available. Forecasts include the requested and returned coverage, whether the forecast is full, partial, or a near-term alternative, and any limitation. Preserve successful views when another requested view is unavailable. |
+| Analysis tool result | Analysis service → agent adapter or phase-one runner | Available results and typed statuses with their own dates or timestamps. The history-chart tool combines the history and Today results. Forecasts include the requested and returned coverage, whether the forecast is full, partial, or a near-term alternative, and any limitation. Preserve successful views when another view is unavailable. |
 | Market snapshot | Market data → analysis service | Immutable snapshot ID, provider and symbol, exchange, INR, ordered completed session dates, explicit adjustment policy, and up to 129 normalized closes from one coherent PostgreSQL read. Return freshness relative to the requested analysis separately from snapshot identity. The analysis service keeps this copy through the forecast and chart handoff. |
 | Forecast request | Analysis service → private forecast service | `POST /forecast` carries opaque `request_id`, `snapshot_id`, `deadline_at`, exactly 128 `closes` with `date` and `close`, and ordered `targets` with `date` and `step`. The main API checks calendar, freshness, and split rules and supplies the offsets. User identity and personal inputs stay in the main API. [Forecast request](forecast-worker.md#request) |
 | Forecast result | Private forecast service → analysis service | Return on the same HTTP call. Echo `request_id` and `snapshot_id` and report status, `data_through` when known, and actual method, model revision, and preprocessing version when used. Success includes one finite, ordered band in INR per target date. Unsuccessful responses carry the shared error object. [Forecast result](forecast-worker.md#result) |
 | Scenario result | Scenario calculator → analysis service | Explicit loss budget, reference price, downside assumptions, hypothetical whole-share outputs, and calculation basis. Keep this result local to the authorized analysis. |
-| Model summary and browser events | Analysis service and AG-UI adapter → LLM and browser | The LLM receives selected scalar facts and status. Browser events carry an authorized run reference, progress, as-of date, units, series, and authoritative numeric outputs. Keep browser-only payloads out of model-facing tool results and chat history sent to the provider. |
-| Failure and pending status | Responsible component → analysis service → API or phase-one runner | Distinguish invalid input, unavailable data, busy, timeout, interruption, and calculation failure. Progress can show pending while the HTTP call is in flight. Use the shared error object for unsuccessful results. The browser offers a fresh request for Retry. |
+| Model summary and browser events | Analysis service and AG-UI adapter → LLM and browser | The LLM receives selected scalar facts and status and follows the instructions for that tool. The browser receives the validated tool-produced widget payload unchanged inside its authorized stream event. Keep widget payloads out of model-facing tool results and chat history sent to the provider. |
+| Failure and pending status | Responsible component → analysis service → API or phase-one runner | Distinguish invalid input, unavailable data, busy, timeout, interruption, and calculation failure. Progress can show pending while the HTTP call is in flight. Use the shared error object for unsuccessful results. Report forecast unavailability in chat. An interrupted forecast offers a fresh request for Retry. |
 
 ### Shared error format
 
@@ -213,8 +222,10 @@ A full, partial, or near-term forecast is a successful result with `error` set t
 
 1. **Market data and calendar.** Define snapshot identity, session and adjustment rules, and fixture coverage. Use the [scheduled refresh](market-data-and-calendar.md#scheduled-refresh) to fetch all due completed bars and apply freshness rules at read time.
 2. **[Forecast service and evaluation](forecast-worker.md).** Define forecast schemas and key inputs with the market-data design. Specify the baseline, backtest split, CPU benchmarks, capacity, deadlines, and behavior for invalid output.
-3. **Scenario calculator.** Define sizing rules and edge cases once the shared price and forecast contracts are stable.
-4. **Analysis service, access, and chat UI.** Define the strict JSON orchestration contract first. Then map it to tool calls and AG-UI events, including authorization and output isolation.
-5. **Platform and operations.** Design private ingress and deployment in parallel with the above. Use benchmark results to finalize workload sizing, forecast service deadlines, and the rollout drain period.
+3. **[Current-price read path](current-price.md).** Verify the Today update and its fallback directly with controlled inputs.
+4. **Agent, chat, and charts.** Resume once the market-data, forecast, and current-price interfaces work independently. Use those interfaces to settle routing, model context, and browser event delivery. [Execution plan](../execution-plan.md#2-build-and-test-components)
+5. **Access, platform, and operations.** Define invite authorization, private ingress, and deployment. Use benchmark results to finalize workload sizing, forecast service deadlines, and the rollout drain period.
+
+Scenario sizing design follows stable price and forecast contracts. Invitee use depends on the review described in the product brief. [Beta access and data](../product/brief.md#progress-so-far)
 
 Before beta launch, settle the private networking and identity tooling, data-source permissions, scenario feature review, and measured forecast input staleness, latency, and load thresholds. Low-level designs can proceed with synthetic fixtures and explicit assumptions while those decisions are pending.

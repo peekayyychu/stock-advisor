@@ -32,9 +32,9 @@ The high-level design calls for measuring load and testing restoration. It gives
 
 The product supports **Earlier**, **Today**, and **Next** together or separately. The original component contract required a horizon and only produced a chart after a forecast succeeded. A request for yesterday's closes or today's update could therefore prompt for forecast inputs. A failed forecast could also hide usable history in a combined request. [Beta experience](../product/brief.md#beta-experience)
 
-**Addressed in design.** The existing chat model selects one or more of three typed tools. Each view returns its own data or status, and only the forecast tool calls the forecast API. [Updated component flow](component-interactions.md#analysis-request-and-response)
+**Addressed in design.** The history-chart tool fetches the Today update alongside the historical closes. A Today-only request can use the current-price tool. Only the forecast tool calls the forecast API. A forecast failure leaves the price widget visible and gives chat a reason to explain. [Updated component flow](component-interactions.md#analysis-request-and-response)
 
-**Verify in implementation.** Trace a history-only request, a Today-only request with no quote, and a combined request that returns usable history alongside an unavailable forecast. Check which requests call the forecast API.
+**Verify in implementation.** Trace a history-only request, a Today-only request with no quote, and a combined request that returns a usable price widget alongside an unavailable forecast. Check that a combined request fetches Today once, keeps the widget payload intact, and reports the forecast failure in chat.
 
 ### CI-02 — A forecast horizon can identify two different results · High
 
