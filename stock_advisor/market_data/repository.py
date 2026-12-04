@@ -1,14 +1,14 @@
-"""Publish initial closing prices and read a coherent PostgreSQL price window."""
+"""Publish closing prices and read a coherent PostgreSQL price window."""
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Optional
 
-from psycopg import Connection
-from psycopg.rows import dict_row
+from psycopg import Connection, Cursor
+from psycopg.rows import DictRow, dict_row
 
 from .calendar import TradingCalendar
 from .catalog import Stock
@@ -16,6 +16,7 @@ from .catalog import Stock
 
 RETAINED_CLOSE_COUNT = 129
 _INITIAL_MIGRATION = "001_market_data.sql"
+_LOCK_TICKER = "SELECT ticker_id, current_snapshot_id FROM tickers WHERE symbol = %s FOR UPDATE"
 
 _READ_SNAPSHOT = """
     SELECT snapshot.snapshot_id, snapshot.data_through_date, snapshot.published_at,
@@ -73,6 +74,10 @@ class HistoryAlreadyPublishedError(ValueError):
     """The initial import would replace an existing publication."""
 
 
+class SnapshotChangedError(RuntimeError):
+    """The publication used to plan a refresh is no longer current."""
+
+
 def migrate(connection: Connection) -> None:
     """Apply the first market-data migration once in the current schema."""
     migration = Path(__file__).with_name("migrations") / _INITIAL_MIGRATION
@@ -107,22 +112,7 @@ class PriceRepository:
         """Copy the current snapshot metadata and dated closes in one query."""
         symbol = ticker.strip().upper()
         with self._connection.transaction(), self._connection.cursor(row_factory=dict_row) as cursor:
-            cursor.execute(_READ_SNAPSHOT, (list(effective_split_dates), RETAINED_CLOSE_COUNT, symbol))
-            rows = cursor.fetchall()
-        if not rows:
-            return None
-        first = rows[0]
-        return PriceSnapshot(
-            snapshot_id=first["snapshot_id"],
-            ticker=symbol,
-            data_through_date=first["data_through_date"],
-            published_at=first["published_at"],
-            source=first["source"],
-            source_symbol=first["source_symbol"],
-            adjustment_policy=first["adjustment_policy"],
-            closes=tuple(DailyClose(row["trading_date"], row["closing_price"]) for row in rows),
-            splits_verified=first["splits_verified"],
-        )
+            return _read_snapshot(cursor, symbol, effective_split_dates)
 
     def seed_initial_history(
         self,
@@ -145,13 +135,11 @@ class PriceRepository:
                 "INSERT INTO tickers (symbol) VALUES (%s) ON CONFLICT (symbol) DO NOTHING",
                 (stock.ticker,),
             )
-            cursor.execute(
-                "SELECT ticker_id, current_snapshot_id FROM tickers WHERE symbol = %s FOR UPDATE",
-                (stock.ticker,),
-            )
-            ticker_row = cursor.fetchone()
+            ticker_row = cursor.execute(_LOCK_TICKER, (stock.ticker,)).fetchone()
+            if ticker_row is None:
+                raise RuntimeError(f"Could not lock the ticker registry entry for {stock.ticker}")
             if ticker_row["current_snapshot_id"] is not None:
-                existing = self.read_snapshot(stock.ticker)
+                existing = _read_snapshot(cursor, stock.ticker)
                 if (
                     existing is not None
                     and existing.closes == history
@@ -162,37 +150,133 @@ class PriceRepository:
                     return existing
                 raise HistoryAlreadyPublishedError(f"Price history is already published for {stock.ticker}")
 
-            ticker_id = ticker_row["ticker_id"]
             data_through_date = history[-1].trading_date
-            cursor.execute(
-                """
-                INSERT INTO price_snapshots
-                    (ticker_id, data_through_date, source, source_symbol, adjustment_policy)
-                VALUES (%s, %s, %s, %s, %s)
-                RETURNING snapshot_id, published_at
-                """,
-                (ticker_id, data_through_date, source, source_symbol, adjustment_policy),
-            )
-            publication = cursor.fetchone()
-            cursor.executemany(
-                "INSERT INTO daily_closes (ticker_id, trading_date, closing_price) VALUES (%s, %s, %s)",
-                [(ticker_id, close.trading_date, close.closing_price) for close in history],
-            )
-            cursor.execute(
-                "UPDATE tickers SET current_snapshot_id = %s WHERE ticker_id = %s",
-                (publication["snapshot_id"], ticker_id),
+            snapshot_id, published_at = _publish_snapshot(
+                cursor, ticker_row["ticker_id"], history,
+                data_through_date=data_through_date,
+                source=source,
+                source_symbol=source_symbol,
+                adjustment_policy=adjustment_policy,
             )
         return PriceSnapshot(
-            snapshot_id=publication["snapshot_id"],
+            snapshot_id=snapshot_id,
             ticker=stock.ticker,
             data_through_date=data_through_date,
-            published_at=publication["published_at"],
+            published_at=published_at,
             source=source,
             source_symbol=source_symbol,
             adjustment_policy=adjustment_policy,
             closes=history,
             splits_verified=True,
         )
+
+    def publish_refresh(
+        self, snapshot: PriceSnapshot, closes: Iterable[DailyClose]
+    ) -> PriceSnapshot:
+        """Add verified closes to the current snapshot and trim its saved window.
+
+        The caller verifies that the dates are due and the closes use the
+        current publication's source and adjustment basis before calling.
+        """
+        additions: dict[date, DailyClose] = {}
+        for close in closes:
+            if close.trading_date in additions:
+                raise ValueError("Price history contains duplicate dates")
+            validate_closing_price(close)
+            additions[close.trading_date] = close
+
+        with self._connection.transaction(), self._connection.cursor(row_factory=dict_row) as cursor:
+            ticker_row = cursor.execute(_LOCK_TICKER, (snapshot.ticker,)).fetchone()
+            if ticker_row is None or ticker_row["current_snapshot_id"] != snapshot.snapshot_id:
+                raise SnapshotChangedError(f"The price snapshot changed for {snapshot.ticker}")
+            current = _read_snapshot(cursor, snapshot.ticker)
+            if current is None:
+                raise RuntimeError(f"The published snapshot for {snapshot.ticker} has no saved prices")
+
+            saved_dates = {close.trading_date: close for close in current.closes}
+            for trading_date in saved_dates.keys() & additions.keys():
+                if additions[trading_date] != saved_dates[trading_date]:
+                    raise ValueError(f"A close is already saved at a different price for {trading_date}")
+
+            history = additions | saved_dates
+            retained_dates = sorted(history)[-RETAINED_CLOSE_COUNT:]
+            new_closes = [history[day] for day in retained_dates if day not in saved_dates]
+            if not new_closes:
+                return current
+
+            ticker_id = ticker_row["ticker_id"]
+            data_through_date = retained_dates[-1]
+            snapshot_id, published_at = _publish_snapshot(
+                cursor, ticker_id, new_closes,
+                data_through_date=data_through_date,
+                source=current.source,
+                source_symbol=current.source_symbol,
+                adjustment_policy=current.adjustment_policy,
+            )
+            cursor.execute(
+                "DELETE FROM daily_closes WHERE ticker_id = %s AND trading_date < %s",
+                (ticker_id, retained_dates[0]),
+            )
+            return replace(
+                current,
+                snapshot_id=snapshot_id,
+                published_at=published_at,
+                data_through_date=data_through_date,
+                closes=tuple(history[day] for day in retained_dates),
+            )
+
+
+def _read_snapshot(
+    cursor: Cursor[DictRow], symbol: str, effective_split_dates: Sequence[date] = ()
+) -> Optional[PriceSnapshot]:
+    cursor.execute(_READ_SNAPSHOT, (list(effective_split_dates), RETAINED_CLOSE_COUNT, symbol))
+    rows = cursor.fetchall()
+    if not rows:
+        return None
+    first = rows[0]
+    return PriceSnapshot(
+        snapshot_id=first["snapshot_id"],
+        ticker=symbol,
+        data_through_date=first["data_through_date"],
+        published_at=first["published_at"],
+        source=first["source"],
+        source_symbol=first["source_symbol"],
+        adjustment_policy=first["adjustment_policy"],
+        closes=tuple(DailyClose(row["trading_date"], row["closing_price"]) for row in rows),
+        splits_verified=first["splits_verified"],
+    )
+
+
+def _publish_snapshot(
+    cursor: Cursor[DictRow],
+    ticker_id: int,
+    new_closes: Iterable[DailyClose],
+    *,
+    data_through_date: date,
+    source: str,
+    source_symbol: str,
+    adjustment_policy: str,
+) -> tuple[int, datetime]:
+    publication = cursor.execute(
+        """
+        INSERT INTO price_snapshots
+            (ticker_id, data_through_date, source, source_symbol, adjustment_policy)
+        VALUES (%s, %s, %s, %s, %s)
+        RETURNING snapshot_id, published_at
+        """,
+        (ticker_id, data_through_date, source, source_symbol, adjustment_policy),
+    ).fetchone()
+    if publication is None:
+        raise RuntimeError("The new price snapshot could not be recorded")
+    cursor.executemany(
+        "INSERT INTO daily_closes (ticker_id, trading_date, closing_price) VALUES (%s, %s, %s)",
+        [(ticker_id, close.trading_date, close.closing_price) for close in new_closes],
+    )
+    cursor.execute(
+        "UPDATE tickers SET current_snapshot_id = %s WHERE ticker_id = %s",
+        (publication["snapshot_id"], ticker_id),
+    )
+    return publication["snapshot_id"], publication["published_at"]
 
 
 def _validate_initial_history(
@@ -208,6 +292,11 @@ def _validate_initial_history(
         session = calendar.session_on(close.trading_date)
         if session is None or session.close_at > now:
             raise ValueError(f"{close.trading_date} is not a completed trading session")
-        if not close.closing_price.is_finite() or close.closing_price <= 0:
-            raise ValueError(f"{close.trading_date} needs a finite, positive closing price")
+        validate_closing_price(close)
     return tuple(history[-RETAINED_CLOSE_COUNT:])
+
+
+def validate_closing_price(close: DailyClose) -> None:
+    price = close.closing_price
+    if not isinstance(price, Decimal) or not price.is_finite() or price <= 0:
+        raise ValueError(f"{close.trading_date} needs a finite, positive closing price")

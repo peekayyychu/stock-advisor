@@ -15,4 +15,11 @@ python -m pip install -r requirements-market-data.txt
 python -m scripts.market_data_demo --dsn 'postgresql:///stock_advisor_dev'
 ```
 
+Run the manual refresh against the same database at the fixture's next publication time. It adds the synthetic February 3 close at 16:30 NSE time. A repeat at the same timestamp keeps the snapshot ID and reports an empty `requested_dates` list.
+
+```sh
+python -m scripts.market_data_demo --dsn 'postgresql:///stock_advisor_dev' \
+  --refresh-at '2025-02-03T16:30:00+05:30'
+```
+
 The demo also accepts the DSN through `STOCK_ADVISOR_DATABASE_URL`. To run both the calendar and database checks, set `STOCK_ADVISOR_TEST_DATABASE_URL` to a test database where the connection role can create schemas, then run `python -m unittest discover -s tests -v`.
