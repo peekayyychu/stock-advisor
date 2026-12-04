@@ -1,0 +1,2 @@
+-r requirements-market-data.txt
+yfinance>=1.8,<2

@@ -1,10 +1,13 @@
 import os
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from importlib.util import find_spec
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from stock_advisor.market_data.calendar import (
@@ -196,6 +199,7 @@ class PostgreSQLMarketDataTests(unittest.TestCase):
 
         import psycopg
         from psycopg import sql
+        from psycopg.conninfo import make_conninfo
 
         from stock_advisor.market_data.repository import PriceRepository, migrate
 
@@ -208,11 +212,12 @@ class PostgreSQLMarketDataTests(unittest.TestCase):
             admin.execute, sql.SQL("DROP SCHEMA {} CASCADE").format(schema_name)
         )
 
-        self.writer = psycopg.connect(dsn, options=f"-c search_path={schema}")
+        self.schema_dsn = make_conninfo(dsn, options=f"-c search_path={schema}")
+        self.writer = psycopg.connect(self.schema_dsn)
         self.addCleanup(self.writer.close)
         migrate(self.writer)
         self.writer.commit()
-        reader = psycopg.connect(dsn, options=f"-c search_path={schema}", autocommit=True)
+        reader = psycopg.connect(self.schema_dsn, autocommit=True)
         self.addCleanup(reader.close)
 
         self.write_repository = PriceRepository(self.writer)
@@ -417,6 +422,55 @@ class PostgreSQLMarketDataTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.write_repository.publish_refresh(current, (stale,))
         self.assertEqual(self.read_repository.read_snapshot(self.stock.ticker), current)
+
+    @unittest.skipUnless(find_spec("yfinance"), "Install yfinance to run the Yahoo CLI check")
+    def test_yahoo_cli_preserves_snapshot_on_bad_batches_and_recovers_on_retry(self):
+        import pandas as pd
+
+        from scripts import yahoo_market_data
+        from stock_advisor.market_data import yahoo
+
+        argv = [
+            "yahoo_market_data", "--dsn", self.schema_dsn, "--calendar", str(CALENDAR_CSV),
+            "--ticker", self.stock.ticker, "--as-of",
+        ]
+        first = pd.DataFrame(
+            {"Close": [1350.125]}, index=pd.to_datetime(["2025-01-19T18:30Z"], utc=True)
+        )
+        later = pd.DataFrame(
+            {"Close": [1350.125, 1352.5, 1357]},
+            index=pd.to_datetime(
+                ["2025-01-19T18:30Z", "2025-01-20T18:30Z", "2025-01-21T18:30Z"], utc=True
+            ),
+        )
+        changed_anchor = later.assign(Close=[675, 1352.5, 1357])
+        with patch.object(yahoo.yf, "Ticker") as ticker:
+            ticker.return_value.history.side_effect = [first, later.iloc[:2], changed_anchor, later]
+            with patch("sys.argv", argv + ["2025-01-20T11:00:00+00:00"]), redirect_stdout(StringIO()):
+                yahoo_market_data.main()
+            saved = self.read_repository.read_snapshot(self.stock.ticker)
+            self.assertEqual(saved.data_through_date, date(2025, 1, 20))
+            self.assertEqual(saved.source_symbol, "INFY.NS")
+            self.assertEqual(saved.source, yahoo.YAHOO_SOURCE)
+            self.assertEqual(saved.adjustment_policy, yahoo.YAHOO_ADJUSTMENT_POLICY)
+
+            with patch("sys.argv", argv + ["2025-01-22T11:00:00+00:00"]):
+                for failure_type in ("missing close", "changed anchor"):
+                    with self.subTest(failure=failure_type):
+                        with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as failure:
+                            yahoo_market_data.main()
+                        self.assertNotEqual(failure.exception.code, 0)
+                        self.assertEqual(self.read_repository.read_snapshot(self.stock.ticker), saved)
+                with redirect_stdout(StringIO()):
+                    yahoo_market_data.main()
+
+        refreshed = self.read_repository.read_snapshot(self.stock.ticker)
+        self.assertGreater(refreshed.snapshot_id, saved.snapshot_id)
+        self.assertEqual(refreshed.data_through_date, date(2025, 1, 22))
+        self.assertEqual(
+            [close.closing_price for close in refreshed.closes],
+            [Decimal("1350.125"), Decimal("1352.5"), Decimal("1357")],
+        )
 
     def test_invalid_closes_leave_no_publication(self):
         from stock_advisor.market_data.repository import DailyClose
