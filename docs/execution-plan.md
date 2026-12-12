@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next:** Resume agent, chat, and chart design. The daily-close pipeline, standalone Today price, and private forecast API have passed local checks through their own entry points. [Analysis and chat draft](design/analysis-and-chat.md) · [Component design order](design/component-interactions.md#low-level-design-order)
+**Pick up next** with the agent, chat, and chart design. Start with one Infosys request for Earlier, Today, and Next. Trace how it routes through the verified daily-close, Today, and forecast interfaces, and define what the reply shows when one view is unavailable. [Infosys example](design/analysis-and-chat.md#4-infosys-example) · [Component design order](design/component-interactions.md#low-level-design-order)
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,7 @@ flowchart LR
 1. **Today price path verified.** Tests cover session status, delayed quote timestamps, missing quotes, saved-close fallback, and comparable previous closes. The synthetic CLI run returned the dated close and the live Yahoo run returned an `INFY.NS` five-minute bar. All 47 local tests passed, including PostgreSQL and forecast regressions. [Today run instructions](../README.md#check-the-today-price)
 2. **Automated split recovery is deferred.** The Yahoo refresh leaves the previous snapshot intact if it detects a split in the requested range or a changed saved close. An affected ticker can stay stale until its history is handled manually or automated recovery is built. [Split design](design/market-data-and-calendar.md#stock-splits)
 
-Use the verified history, Today, and forecast interfaces to settle the chat tools, routing, context isolation, and widget delivery. [Analysis and chat draft](design/analysis-and-chat.md) · [Agent workflow](agent-workflow.md)
+Once the routing and per-view results are agreed, define the compact facts and statuses the model receives and how the full chart payload reaches the browser. Use those contracts for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
 
 ## 3. Stitch the user flow together
 
