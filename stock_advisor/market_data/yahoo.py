@@ -1,6 +1,6 @@
-"""Fetch completed daily closes for private development through Yahoo Finance."""
+"""Fetch daily closes and intraday prices for private development through Yahoo Finance."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from math import isfinite
 
@@ -8,13 +8,16 @@ import pandas as pd
 import yfinance as yf
 from yfinance.exceptions import YFRateLimitError
 
-from .calendar import NSE_TIMEZONE
+from .calendar import NSE_TIMEZONE, TradingSession
 from .catalog import Stock
 from .repository import DailyClose, validate_closing_price
+from .today import QuoteBatch, QuoteObservation, QuoteUnavailableError
 
 
 YAHOO_SOURCE = "yahoo_finance"
 YAHOO_ADJUSTMENT_POLICY = "provider_close_split_adjusted"
+DEFAULT_YAHOO_QUOTE_TIMEOUT = 3.0
+_QUOTE_LOOKBACK = timedelta(days=6)
 
 
 class YahooDataError(RuntimeError):
@@ -48,6 +51,69 @@ def fetch_yahoo_closes(
         raise YahooDataError(f"Yahoo Finance request failed for {symbol}") from exc
 
     return _normalize_history(history, requested, symbol)
+
+
+def fetch_yahoo_quotes(
+    stock: Stock, sessions: tuple[TradingSession, ...], as_of: datetime,
+    *, timeout: float = DEFAULT_YAHOO_QUOTE_TIMEOUT,
+) -> QuoteBatch:
+    """Fetch recent five-minute bars on the same price basis as the daily closes."""
+    if not isfinite(timeout) or timeout <= 0:
+        raise ValueError("Yahoo Finance timeout must be finite and positive")
+    if as_of.utcoffset() is None:
+        raise ValueError("Yahoo Finance quotes require a timezone-aware as_of timestamp")
+    if not sessions:
+        return QuoteBatch((), YAHOO_SOURCE, YAHOO_ADJUSTMENT_POLICY)
+
+    as_of = as_of.astimezone(NSE_TIMEZONE)
+    start_date = max(sessions[0].trading_date, as_of.date() - _QUOTE_LOOKBACK)
+    start = datetime.combine(start_date, time.min, NSE_TIMEZONE)
+    # Yahoo's end bound is exclusive. Starting at midnight retains split notices.
+    end = min(sessions[-1].close_at, as_of)
+    if end <= start:
+        return QuoteBatch((), YAHOO_SOURCE, YAHOO_ADJUSTMENT_POLICY)
+
+    symbol = stock.provider_symbol
+    try:
+        history = yf.Ticker(symbol).history(
+            start=start, end=end, interval="5m", prepost=False, actions=True,
+            auto_adjust=False, repair=False, timeout=timeout,
+        )
+    except Exception as exc:
+        raise QuoteUnavailableError(f"Yahoo Finance intraday request failed for {symbol}") from exc
+
+    return _normalize_quote_history(history, start, end, symbol)
+
+
+def _normalize_quote_history(
+    history: pd.DataFrame, start: datetime, end: datetime, symbol: str
+) -> QuoteBatch:
+    if not isinstance(history, pd.DataFrame):
+        raise QuoteUnavailableError(f"Yahoo Finance returned invalid intraday history for {symbol}")
+    if history.empty:
+        return QuoteBatch((), YAHOO_SOURCE, YAHOO_ADJUSTMENT_POLICY)
+    if (
+        not history.columns.is_unique or "Close" not in history.columns
+        or not isinstance(history.index, pd.DatetimeIndex) or history.index.tz is None
+    ):
+        raise QuoteUnavailableError(f"Yahoo Finance returned invalid intraday bars for {symbol}")
+
+    history = history.loc[(history.index >= start) & (history.index < end)]
+    timestamps = history.index.tz_convert(NSE_TIMEZONE)
+    split_dates = ()
+    if "Stock Splits" in history.columns:
+        has_split = history["Stock Splits"].fillna(0).ne(0)
+        split_dates = tuple(sorted(set(timestamps[has_split.to_numpy()].date)))
+
+    observations = []
+    for timestamp, raw_price in zip(timestamps, history["Close"]):
+        try:
+            price = Decimal(str(raw_price))
+        except InvalidOperation:
+            continue
+        if price.is_finite() and price > 0:
+            observations.append(QuoteObservation(timestamp.to_pydatetime(), price))
+    return QuoteBatch(tuple(observations), YAHOO_SOURCE, YAHOO_ADJUSTMENT_POLICY, split_dates)
 
 
 def _normalize_history(

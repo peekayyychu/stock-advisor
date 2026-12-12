@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next:** Implement and verify the standalone **Today** price path. The daily-close pipeline and private forecast service both passed local checks. Resume agent design after Today passes its standalone checks. [Today price design](design/current-price.md) · [Component design order](design/component-interactions.md#low-level-design-order)
+**Pick up next:** Resume agent, chat, and chart design. The daily-close pipeline, standalone Today price, and private forecast API have passed local checks through their own entry points. [Analysis and chat draft](design/analysis-and-chat.md) · [Component design order](design/component-interactions.md#low-level-design-order)
 
 ```mermaid
 flowchart LR
@@ -17,8 +17,8 @@ flowchart LR
 | Beta scope and architecture | Documented | Agree on the three stock views, component responsibilities, and the overall request flow. [Product brief](product/brief.md) · [High-level design](design/high-level.md) |
 | Market data and price storage | Manual path verified | The local calendar and stock catalog drive PostgreSQL imports and refreshes. Gap recovery, 129-close retention, and coherent snapshot reads pass local checks. A live `INFY.NS` run verified the Yahoo adapter for private development. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Run instructions](../README.md#import-and-refresh-yahoo-finance-closes) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
-| Current-price updates | Next to build | Today accepts delayed prices with their source timestamps. A missing quote falls back to the last verified close when available. [Today price design](design/current-price.md) |
-| Agent, chat, and charts | Paused | Review orchestration, routing, specialist context, and widget events once the underlying components are ready. [Analysis and chat draft](design/analysis-and-chat.md) |
+| Current-price updates | Verified locally | Today reads delayed five-minute bars with their source timestamps and falls back to the last verified close. Controlled fixtures and a live `INFY.NS` run passed through the standalone path. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
+| Agent, chat, and charts | Next to design | Review orchestration, routing, specialist context, and widget events against the working component interfaces. [Analysis and chat draft](design/analysis-and-chat.md) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
@@ -33,10 +33,10 @@ flowchart LR
 
 ## 2. Build and test components
 
-1. **Today price path.** Build the standalone path with controlled quote and calendar inputs. Check source timestamps, open and closed sessions, delayed or unavailable quotes, fallback to a dated verified close, and price changes only when a comparable previous close exists. Then wire the private-development Yahoo read for five-minute bars. [Today price design](design/current-price.md)
+1. **Today price path verified.** Tests cover session status, delayed quote timestamps, missing quotes, saved-close fallback, and comparable previous closes. The synthetic CLI run returned the dated close and the live Yahoo run returned an `INFY.NS` five-minute bar. All 47 local tests passed, including PostgreSQL and forecast regressions. [Today run instructions](../README.md#check-the-today-price)
 2. **Automated split recovery is deferred.** The Yahoo refresh leaves the previous snapshot intact if it detects a split in the requested range or a changed saved close. An affected ticker can stay stale until its history is handled manually or automated recovery is built. [Split design](design/market-data-and-calendar.md#stock-splits)
 
-**Ready to resume agent design when** history, Today, and forecast each run through their own entry point and pass the agreed contract and failure checks with controlled inputs. Use those working interfaces to settle the chat tools, routing, context isolation, and widget delivery. [Analysis and chat draft](design/analysis-and-chat.md) · [Agent workflow](agent-workflow.md)
+Use the verified history, Today, and forecast interfaces to settle the chat tools, routing, context isolation, and widget delivery. [Analysis and chat draft](design/analysis-and-chat.md) · [Agent workflow](agent-workflow.md)
 
 ## 3. Stitch the user flow together
 

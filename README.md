@@ -36,6 +36,23 @@ python -m scripts.yahoo_market_data --dsn 'postgresql:///stock_advisor_yahoo_dev
 
 The first run imports up to 129 due closes for `INFY`. Later runs fetch newly due closes and gaps in the saved history. The command uses the current time by default. Pass `--as-of` with an explicit UTC offset to replay a past run date. It uses Yahoo's `Close` field with automatic dividend adjustment disabled and records the provider and price basis on the snapshot. An incomplete batch, a reported split in the fetch range, or a change to the last saved close leaves the existing publication in place. [Yahoo history options](https://ranaroussi.github.io/yfinance/reference/yfinance.price_history.html) · [Split verification design](docs/design/market-data-and-calendar.md#stock-splits)
 
+## Check the Today price
+
+Use the Yahoo Finance dependencies and the development database initialized above. The command prints one INR price, its market status, and either the original NSE bar timestamp or the saved close's trading date. It includes a change only when a comparable previous close is available. A provider timeout or missing quote can fall back to the last verified close. [Today price design](docs/design/current-price.md)
+
+```sh
+python -m scripts.today_price --dsn 'postgresql:///stock_advisor_yahoo_dev' \
+  --calendar /path/to/nse-calendar.csv --ticker INFY
+```
+
+For a network-free check, seed the synthetic market-data demo first, then use its calendar to read the February 1 close on the following Sunday. `--as-of` sets the time used to check session eligibility and bar timestamps. Historical checks use the currently stored snapshot and the bars Yahoo returns today. Pass `--split-ex-date YYYY-MM-DD` for each confirmed split date to consider when checking the change.
+
+```sh
+python -m scripts.today_price --dsn 'postgresql:///stock_advisor_dev' \
+  --calendar stock_advisor/market_data/fixtures/synthetic_nse_calendar.csv \
+  --as-of '2025-02-02T12:00:00+05:30'
+```
+
 ## Run the private forecast service
 
 The forecast service lives in this repository and runs as its own container. It takes a copied price window and target dates from the caller and uses the same last-close calculation as the backtest. It has one calculation slot and needs no database, Yahoo Finance credentials, or model weights. [Request and response contract](docs/design/forecast-worker.md#4-forecast-api-request-and-result)

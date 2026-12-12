@@ -1,14 +1,15 @@
 import unittest
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from importlib.util import find_spec
 from unittest.mock import patch
 
+from stock_advisor.market_data.calendar import NSE_TIMEZONE, TradingSession
 from stock_advisor.market_data.catalog import Stock
 
 
 @unittest.skipUnless(find_spec("yfinance"), "Install yfinance to run the Yahoo adapter checks")
-class YahooCloseTests(unittest.TestCase):
+class YahooHistoryTests(unittest.TestCase):
     def setUp(self):
         from stock_advisor.market_data import yahoo
 
@@ -90,6 +91,74 @@ class YahooCloseTests(unittest.TestCase):
                 with self.assertRaises(self.yahoo.YahooDataError) as result:
                     self.yahoo.fetch_yahoo_closes(self.stock, (self.first_day,))
                 self.assertIs(result.exception.__cause__, error)
+
+    def test_intraday_history_keeps_the_original_bar_time_and_close(self):
+        session, as_of = self.intraday_request()
+        self.history.return_value = self.frame(
+            [
+                "2025-01-22T04:00Z", "2025-01-22T04:05Z", "2025-01-22T04:10Z",
+                "2025-01-22T05:00Z",
+            ],
+            [121.125, float("nan"), -1, 999],
+            adjusted=[61, 62, 63, 999],
+            splits=[2, 0, 0, 0],
+        )
+
+        batch = self.yahoo.fetch_yahoo_quotes(self.stock, (session,), as_of, timeout=2.5)
+
+        self.ticker.assert_called_once_with("INFY.NS")
+        options = self.history.call_args.kwargs
+        self.assertEqual(options["start"].date(), session.trading_date)
+        self.assertEqual(options["end"], as_of)
+        self.assertEqual(options["interval"], "5m")
+        self.assertEqual(options["timeout"], 2.5)
+        self.assertFalse(options["prepost"])
+        self.assertFalse(options["auto_adjust"])
+        self.assertTrue(options["actions"])
+        self.assertEqual(batch.source, self.yahoo.YAHOO_SOURCE)
+        self.assertEqual(batch.split_dates, (self.last_day,))
+        self.assertEqual(len(batch.observations), 1)
+        self.assertEqual(batch.observations[0].price, Decimal("121.125"))
+        self.assertEqual(batch.observations[0].observed_at.isoformat(), "2025-01-22T09:30:00+05:30")
+
+    def test_intraday_empty_data_and_transport_failures_support_fallback(self):
+        from yfinance.exceptions import YFRateLimitError
+
+        from stock_advisor.market_data.today import QuoteUnavailableError
+
+        session, as_of = self.intraday_request()
+        self.history.return_value = self.frame([], [])
+
+        result = self.yahoo.fetch_yahoo_quotes(self.stock, (session,), as_of)
+        self.assertEqual(result.observations, ())
+
+        for error in (TimeoutError("test timeout"), YFRateLimitError()):
+            with self.subTest(error=type(error).__name__):
+                self.history.side_effect = error
+                with self.assertRaises(QuoteUnavailableError) as result:
+                    self.yahoo.fetch_yahoo_quotes(self.stock, (session,), as_of)
+                self.assertIs(result.exception.__cause__, error)
+
+    def test_intraday_history_rejects_timezone_naive_index(self):
+        from stock_advisor.market_data.today import QuoteUnavailableError
+
+        session, as_of = self.intraday_request()
+        history = self.frame(["2025-01-22T04:00Z"], [121.125])
+        history.index = history.index.tz_localize(None)
+        self.history.return_value = history
+
+        with self.assertRaises(QuoteUnavailableError):
+            self.yahoo.fetch_yahoo_quotes(self.stock, (session,), as_of)
+
+    def intraday_request(self):
+        return (
+            TradingSession(
+                self.last_day,
+                datetime(2025, 1, 22, 9, 15, tzinfo=NSE_TIMEZONE),
+                datetime(2025, 1, 22, 15, 30, tzinfo=NSE_TIMEZONE),
+            ),
+            datetime(2025, 1, 22, 10, tzinfo=NSE_TIMEZONE),
+        )
 
     @staticmethod
     def frame(timestamps, prices, *, adjusted=None, splits=None):
