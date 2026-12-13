@@ -9,6 +9,27 @@ services:
       timeout: 3s
       retries: 3
 
+  chat:
+    profiles: ["chat"]
+    build:
+      context: .
+      dockerfile: docker/chat.Dockerfile
+    depends_on:
+      forecast:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - default
+      - chat_host
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/', timeout=2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+
 networks:
   default:
     internal: true
+  chat_host:
+    driver: bridge

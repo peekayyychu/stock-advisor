@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en-IN">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#152538">
+    <title>Stock Advisor</title>
+    <script type="module" src="/src/main.js"></script>
+  </head>
+  <body>
+    <header class="masthead">
+      <div class="shell masthead-inner">
+        <span class="wordmark">Stock Advisor</span>
+        <span class="environment">Synthetic data</span>
+      </div>
+    </header>
+    <main class="shell">
+      <section class="introduction" aria-labelledby="title">
+        <div>
+          <h1 id="title">A stock price walkthrough</h1>
+          <p>Explore past closes, a current-session quote, and a forecast for a sample stock.</p>
+        </div>
+        <div class="run-control">
+          <button id="run-demo" type="button">Run demo</button>
+          <span id="run-status" data-state="ready" role="status">Ready</span>
+        </div>
+      </section>
+
+      <div class="request">
+        <span class="request-label">Sample request</span>
+        <p id="sample-request">Show me recent daily closes, today’s price, and the next forecast.</p>
+      </div>
+      <p id="run-error" class="run-error" role="alert" hidden></p>
+
+      <section id="results" aria-label="Demo results" aria-busy="false">
+        <div class="charts">
+          <article class="panel" aria-labelledby="earlier-heading">
+            <div class="panel-heading">
+              <h2 id="earlier-heading">Earlier</h2>
+              <span>Daily closes</span>
+            </div>
+            <div id="earlier" class="panel-body">
+              <p class="placeholder">Available closes appear here.</p>
+            </div>
+          </article>
+          <article class="panel" aria-labelledby="next-heading">
+            <div class="panel-heading">
+              <h2 id="next-heading">Next</h2>
+              <span>Forecast range</span>
+            </div>
+            <div id="next" class="panel-body">
+              <p class="placeholder">The estimate and its range appear here.</p>
+            </div>
+          </article>
+        </div>
+        <article id="response-card" class="response panel" aria-labelledby="response-heading" hidden>
+          <div class="panel-heading">
+            <h2 id="response-heading">Response</h2>
+          </div>
+          <div id="response" class="panel-body response-text"></div>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>

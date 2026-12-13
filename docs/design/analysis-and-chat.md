@@ -1,6 +1,6 @@
 # Analysis Tools, Chat, and Widgets
 
-**Status.** The analysis tools and local Pydantic AI AG-UI adapter are implemented and verified with synthetic data. Browser rendering and the real-model routing check are next. [Run instructions](../../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](#7-open-details)
+**Status.** The local Pydantic AI AG-UI adapter and browser demo are verified with a scripted request and synthetic data. Free-text chat and real-model routing checks are next. [Run instructions](../../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](#7-open-details)
 
 ## 1. Problem statement
 
@@ -56,7 +56,7 @@ Plot the verified closes used for the forecast as historical context. For every 
 
 The analysis tool prepares and validates the widget payload. The adapter wraps each widget in one event for the authorized run and forwards its fields and values unchanged. The browser chooses a registered renderer from the widget type. The widget carries its own labels and explanation. When a result needs a chat reply, the adapter gives the model compact facts and status. Browser-only data stays outside the model's tool result and conversation history. The server links any private forecast identifiers to the run internally. [Model summary and browser events](component-interactions.md#shared-contracts) · [Pydantic AI AG-UI events](https://pydantic.dev/docs/ai/integrations/ui/ag-ui/)
 
-The local `POST /chat` uses Pydantic AI's native adapter. Each chart is one `CUSTOM` event named `stock_widget`. Its `value` is the analysis widget unchanged, with `type` set to `history` or `forecast`. Tool metadata carries the event, and the model-facing return contains compact facts and status. The local demo uses client-provided user and assistant text; authenticated server-side conversation history is planned for beta access.
+The local `POST /chat` uses Pydantic AI's native adapter. Each chart is one `CUSTOM` event named `stock_widget`. Its `value` is the analysis widget unchanged, with `type` set to `history` or `forecast`. Tool metadata carries the event, and the model-facing return contains compact facts and status. The demo serves the browser at `/` and uses the AG-UI client to render chart events and streamed text. Authenticated server-side conversation history is planned for beta access.
 
 ```mermaid
 flowchart LR
@@ -153,6 +153,6 @@ Record missed and unnecessary tool calls, total model requests, input and output
 
 ## 7. Open details
 
-- Connect the browser to chat text and `stock_widget` events. Verify how the layout handles either completion order. For a combined request, the draft layout shows Today beside the daily-close chart. Final placement is open.
+- Add a free-text chat input and verify the browser with either result completion order. The local demo displays Today in the streamed response. Final placement is open.
 - Verify stock clarification, requested dates, and parallel tool selection with the beta model. The synthetic adapter demo uses a scripted model for repeatable verification.
 - Finalize the forecast band's method-specific wording before fixing chart labels or agent copy. Use the forecast-band review as the source for that decision. [Forecast band review](design-review.md#fw-02--the-baselines-historical-move-band-needs-clearer-labels--high)

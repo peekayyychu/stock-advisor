@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** with the browser chat and chart renderers. The local Pydantic AI adapter streams text and complete `stock_widget` events. Verify the browser against the synthetic demo, then measure tool selection and parallel calls with the configured beta model. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
+**Pick up next** with free-text chat and verification against the configured beta model. The local Compose demo serves a browser page that renders chart widgets and streamed text from a scripted request. Measure tool selection and parallel calls with the beta model. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 | Market data and price storage | Manual path verified | The local calendar and stock catalog drive PostgreSQL imports and refreshes. Gap recovery, 129-close retention, and coherent snapshot reads pass local checks. A live `INFY.NS` run verified the Yahoo adapter for private development. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Run instructions](../README.md#import-and-refresh-yahoo-finance-closes) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
 | Current-price updates | Verified locally | The Today path selects quotes from the current IST trading date, gives the session close time for today's verified close, and labels an earlier close as a dated fallback. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
-| Agent, chat, and charts | Local adapter verified | The synthetic AG-UI stream runs all three views through the analysis tools. It emits chart events and model text, including a forecast-unavailable explanation when a required close is missing. Browser rendering and model-provider verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
+| Agent, chat, and charts | Synthetic browser demo verified | A browser run through Docker Compose displayed Earlier and Next charts and the Today quote. The private forecast service supplied the forecast, and the standalone stream test covers a missing close. Free-text chat and model-provider verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 

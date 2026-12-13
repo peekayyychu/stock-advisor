@@ -2,3 +2,5 @@
 /codex-agents/
 /backtest-results/
 /.codex-assets-archive/
+/web/dist/
+/web/node_modules/

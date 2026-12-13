@@ -98,7 +98,17 @@ python -m scripts.analysis_demo --gap
 
 ## Run the synthetic AG-UI adapter
 
-Use Python 3.12 and install the chat dependencies. Start the private forecast service in one terminal and the local adapter in another.
+Docker Compose builds the browser demo and starts it with the adapter and private forecast service. The adapter reaches the forecast service through the internal Docker network.
+
+```sh
+docker compose --profile chat up --build --wait
+```
+
+Open [the local stock demo](http://127.0.0.1:8080/) and select **Run demo** to see Earlier, Today, and Next. The browser uses the AG-UI client from `web/`; the server streams the result from `POST /chat`.
+
+On Windows with Docker Desktop, `docker.exe compose --profile chat up --build --wait` runs the same stack if the WSL CLI cannot reach the engine.
+
+To run directly, use Python 3.12 and install the chat dependencies. Start the forecast service in one terminal and the adapter in another.
 
 ```sh
 python -m pip install -r requirements-chat.txt
@@ -117,4 +127,4 @@ curl --no-buffer http://127.0.0.1:8080/chat \
   -d '{"threadId":"demo","runId":"demo-1","messages":[{"id":"q1","role":"user","content":"Show Earlier, Today, and Next for DEMO"}]}'
 ```
 
-Start the adapter with `--gap` to exercise a missing close. This run can return the useful price results without contacting the forecast service.
+For a direct Python run, start the adapter with `--gap` to exercise a missing close. This run can return the useful price results without contacting the forecast service.
