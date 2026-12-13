@@ -80,6 +80,8 @@ class TodayResult:
     trading_date: Optional[date] = None
     change: Optional[PriceChange] = None
     error: Optional[ErrorDetail] = None
+    session_close_at: Optional[datetime] = None
+    fallback_reason: Optional[str] = None
 
     @classmethod
     def unavailable(
@@ -104,7 +106,7 @@ def get_today_price(
     as_of: datetime,
     split_ex_dates: Sequence[date] = (),
 ) -> TodayResult:
-    """Read one saved snapshot, then fetch quotes only for started sessions it lacks."""
+    """Read a saved close or a quote for the current exchange date."""
     if as_of.utcoffset() is None:
         raise ValueError("Today requires a timezone-aware as_of timestamp")
 
@@ -145,18 +147,16 @@ def get_today_price(
         if close.trading_date in completed_dates or close.trading_date < calendar.coverage_start
     }
     saved_date = max(saved, default=None)
-    candidates = tuple(
-        item for item in sessions
-        if item.open_at <= as_of and (saved_date is None or item.trading_date > saved_date)
-    )
     batch = None
-    if candidates:
+    quote = None
+    if session is not None and session.open_at <= as_of and saved_date != today:
         try:
-            batch = fetch_quotes(stock, candidates, as_of)
+            batch = fetch_quotes(stock, (session,), as_of)
         except QuoteUnavailableError:
             _LOGGER.debug("Could not read an intraday quote for %s", stock.ticker, exc_info=True)
+        else:
+            quote = _select_quote(batch, session, as_of)
 
-    quote = _select_quote(batch, candidates, as_of) if batch is not None else None
     if batch is not None and quote is not None:
         observed_date = quote.observed_at.date()
         change = None
@@ -175,10 +175,14 @@ def get_today_price(
         change = None
         if snapshot.splits_verified:
             change = _calculate_change(saved[saved_date], saved_date, sessions, saved)
+        session_close_at = session.close_at if session is not None and saved_date == today else None
         return TodayResult(
             ticker=stock.ticker, market_status=market_status, price=saved[saved_date],
-            price_label="Last verified close", source=snapshot.source, trading_date=saved_date,
+            price_label="Today's close" if session_close_at else "Last verified close",
+            source=snapshot.source, trading_date=saved_date,
             change=change,
+            session_close_at=session_close_at,
+            fallback_reason=None if session_close_at else "Today's price is unavailable.",
         )
 
     return TodayResult.unavailable(
@@ -187,9 +191,8 @@ def get_today_price(
 
 
 def _select_quote(
-    batch: QuoteBatch, candidates: tuple[TradingSession, ...], as_of: datetime
+    batch: QuoteBatch, session: TradingSession, as_of: datetime
 ) -> Optional[QuoteObservation]:
-    candidate_sessions = {item.trading_date: item for item in candidates}
     latest = None
     for observation in batch.observations:
         if (
@@ -199,8 +202,7 @@ def _select_quote(
         ):
             continue
         observed_at = observation.observed_at.astimezone(NSE_TIMEZONE)
-        session = candidate_sessions.get(observed_at.date())
-        if session is None or observed_at > as_of or not session.is_open_at(observed_at):
+        if observed_at > as_of or not session.is_open_at(observed_at):
             continue
         if latest is None or observed_at > latest.observed_at:
             latest = QuoteObservation(observed_at, observation.price)

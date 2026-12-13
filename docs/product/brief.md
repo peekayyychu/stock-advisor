@@ -14,9 +14,9 @@ A tester can ask about a supported stock such as Infosys. The NIFTY 50 members f
 
 | View | What it shows |
 |---|---|
-| Earlier | The saved daily close for a requested date or a chart of daily closes for a requested range, with any gaps or limits explained. |
+| Earlier | Saved closing prices or a historical chart, depending on what the user asks for and the dates available. Explain any gaps or limits. |
 | Today | The latest available price for the current NSE trading day, its time in IST, and its change since the previous close when comparable. |
-| Next | A middle estimate and price band for up to five trading sessions. Show the dates covered and the last completed close used for the forecast. Explain the bands and any limits in plain language. |
+| Next | A chart of the middle estimate and full price range for each forecast date, with the saved closes used as context. Show the dates covered and explain the range and any limits. |
 
 The beta's Today view shows one snapshot per stock. Charts show daily closes. A chart of movement within the current session is a later feature candidate.
 
@@ -24,7 +24,7 @@ Today can show a delayed quote from the current session with its source timestam
 
 Say **Market closed today** when the NSE calendar has no session scheduled for the day. Outside the hours of a scheduled session, say **Market closed**.
 
-When the forecast can cover only some requested dates, show those dates as a **partial forecast**. When none of the requested dates fit, automatically show a clearly labeled **near-term forecast** if one is available. In both cases, explain which dates the user asked for, what the forecast actually covers, and why the coverage changed. If the saved history fails the forecast checks or there are no supported future dates, show why the forecast is unavailable and the last usable close date when available.
+Interpret dates in IST. Next defaults to tomorrow's calendar date and uses the user's requested date or horizon when supplied, within the five-trading-step forecast limit. When the forecast can cover only some requested dates, show those dates as a **partial forecast**. When none of the requested dates fit, automatically show a clearly labeled **near-term forecast** if one is available. In both cases, explain which dates the user asked for, what the forecast actually covers, and why the coverage changed. If the saved history fails the forecast checks or there are no supported future dates, show why the forecast is unavailable and the last usable close date when available.
 
 ```mermaid
 flowchart LR

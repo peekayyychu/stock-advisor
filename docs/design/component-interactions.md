@@ -63,7 +63,7 @@ One Pydantic AI agent selects tools during intent extraction and follows instruc
 |---|---|---|
 | `get_price_history` | Ticker, requested date or range, and whether Today was requested | Saved daily closes in INR for the requested dates, with coverage or unavailable status. Adds a separate Today result when requested. |
 | `get_current_price` | Ticker | Latest available price for the current trading day or a dated fallback, in INR. Includes market status and the change from the previous close when comparable. Use for Today on its own or alongside Next. |
-| `get_forecast` | Ticker and requested forecast dates or period | Forecast widget with bands in INR, requested and returned dates, limits, and the input data-through date. When unavailable, return a typed reason for chat. Can stream progress while the private forecast call is in flight. |
+| `get_forecast` | Ticker and a requested date or horizon, defaulting to tomorrow in IST | Forecast widget with bands in INR, requested and returned dates, limits, and the input data-through date. When unavailable, return a typed reason for chat. Can stream progress while the private forecast call is in flight. |
 
 ```mermaid
 sequenceDiagram
@@ -110,7 +110,9 @@ sequenceDiagram
                     S-->>A: Typed forecast reason
                 end
             end
-            A-->>U: Explain results and limitations after the selected tools return
+            opt A result needs a chat reply
+                A-->>U: Provide the text answer or explain unavailability
+            end
         end
     end
 ```
@@ -153,7 +155,7 @@ sequenceDiagram
 
 Market data and calendar reads the snapshot ID and up to 129 saved closes as one coherent PostgreSQL window. It uses the saved closes and the server's original request time to check history, freshness, and splits and resolve the future dates once. Each target also gets its one-based NSE trading-step offset from the last usable close. A finished session with a missing close still consumes a step. The analysis service sends the latest 128 consecutive closes from that window to the private forecast service. The service uses the supplied numbers and offsets for calculation.
 
-If all requested dates fit, return the full forecast. If only some fit, return them as a partial forecast. If none fit and the history is usable, provide the supported near-term dates automatically. The analysis service keeps the original request and coverage information so the chat and chart can explain what was returned and why. Preserve the freshness label and data-through date of the forecast input.
+If all requested dates fit, return the full forecast. If only some fit, return them as a partial forecast. If none fit and the history is usable, provide the supported near-term dates automatically. The analysis service keeps the original request and coverage information so the chart can explain what was returned and why. Preserve the freshness label and data-through date of the forecast input.
 
 The analysis service holds its copy of the up-to-129-close window in memory through the HTTP call. Once the response arrives, it verifies the identifiers and target dates and builds the forecast chart from that copy, even if a refresh published a different snapshot in the meantime. The browser receives the chart data through structured events. The LLM receives compact facts and status. When an eligible forecast result is available, the analysis service can apply the enabled scenario calculator for authorized requests with complete inputs. [Forecast service contract](forecast-worker.md#4-forecast-api-request-and-result) · [Interaction verification](forecast-worker.md#forecast-tests-with-fixed-data)
 
@@ -195,7 +197,7 @@ Every application-owned DTO sent as a standalone message carries the [shared `er
 | Forecast request | Analysis service → private forecast service | `POST /forecast` carries opaque `request_id`, `snapshot_id`, `deadline_at`, exactly 128 `closes` with `date` and `close`, and ordered `targets` with `date` and `step`. The main API checks calendar, freshness, and split rules and supplies the offsets. User identity and personal inputs stay in the main API. [Forecast request](forecast-worker.md#request) |
 | Forecast result | Private forecast service → analysis service | Return on the same HTTP call. Echo `request_id` and `snapshot_id` and report status, `data_through` when known, and actual method, model revision, and preprocessing version when used. Success includes one finite, ordered band in INR per target date. Unsuccessful responses carry the shared error object. [Forecast result](forecast-worker.md#result) |
 | Scenario result | Scenario calculator → analysis service | Explicit loss budget, reference price, downside assumptions, hypothetical whole-share outputs, and calculation basis. Keep this result local to the authorized analysis. |
-| Model summary and browser events | Analysis service and AG-UI adapter → LLM and browser | The LLM receives selected scalar facts and status and follows the instructions for that tool. The browser receives the validated tool-produced widget payload unchanged inside its authorized stream event. Keep widget payloads out of model-facing tool results and chat history sent to the provider. |
+| Model summary and browser events | Analysis service and AG-UI adapter → LLM and browser | The LLM receives compact facts and status for results that need a chat reply. The browser receives each validated tool-produced widget payload unchanged in one authorized stream event. Keep widget payloads out of model-facing tool results and chat history sent to the provider. |
 | Failure and pending status | Responsible component → analysis service → API or phase-one runner | Distinguish invalid input, unavailable data, busy, timeout, interruption, and calculation failure. Progress can show pending while the HTTP call is in flight. Use the shared error object for unsuccessful results. Report forecast unavailability in chat. An interrupted forecast offers a fresh request for Retry. |
 
 ### Shared error format

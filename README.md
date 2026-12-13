@@ -74,3 +74,24 @@ python -m uvicorn stock_advisor.forecast.api:app --host 127.0.0.1 --port 8000 --
 ```sh
 python -m unittest discover -s tests -p test_forecast_api.py -v
 ```
+
+## Run the synthetic analysis demo
+
+Install the market-data and forecast dependencies, then start the forecast service on loopback.
+
+```sh
+python -m pip install -r requirements-market-data.txt -r requirements-forecast.txt
+python -m uvicorn stock_advisor.forecast.api:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+In another terminal, run Earlier, Today, and Next together with labeled synthetic prices. The demo prints the compact facts for chat and the separate data for rendering charts. It uses in-memory price fixtures and the private HTTP forecast contract.
+
+```sh
+python -m scripts.analysis_demo
+```
+
+Add `--gap` to use a fixture with a missing trading close in the forecast window. The history and Today results are still available, and the forecast result explains why it could not run.
+
+```sh
+python -m scripts.analysis_demo --gap
+```

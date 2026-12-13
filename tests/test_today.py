@@ -159,6 +159,34 @@ class TodayPriceTests(unittest.TestCase):
             self.assertIsNone(result.observed_at)
             self.assertIsNone(result.error)
 
+    def test_unsaved_prior_session_quote_does_not_replace_dated_fallback(self):
+        self.save((FRIDAY, "100"))
+        self.quotes((nse_time(SPECIAL_SESSION, 11, 55), "109"))
+
+        result = self.get_price(nse_time(MONDAY, 10))
+
+        self.assertEqual(result.price, Decimal("100"))
+        self.assertEqual(result.trading_date, FRIDAY)
+        self.assertEqual(result.price_label, "Last verified close")
+        self.assertIsNone(result.observed_at)
+        self.assertIsNone(result.session_close_at)
+        self.assertEqual(result.fallback_reason, "Today's price is unavailable.")
+        _, sessions, _ = self.fetch_quotes.call_args.args
+        self.assertEqual(tuple(session.trading_date for session in sessions), (MONDAY,))
+
+    def test_verified_same_day_close_uses_calendar_time_for_special_session(self):
+        self.save((FRIDAY, "100"), (SPECIAL_SESSION, "110"))
+
+        result = self.get_price(nse_time(SPECIAL_SESSION, 17))
+
+        self.assertEqual(result.price_label, "Today's close")
+        self.assertEqual(result.trading_date, SPECIAL_SESSION)
+        self.assertEqual(result.price, Decimal("110"))
+        self.assertEqual(result.session_close_at, nse_time(SPECIAL_SESSION, 12))
+        self.assertIsNone(result.observed_at)
+        self.assertIsNone(result.fallback_reason)
+        self.fetch_quotes.assert_not_called()
+
     def test_replay_during_session_excludes_same_day_and_later_saved_closes(self):
         thursday = date(2025, 1, 30)
         self.save(

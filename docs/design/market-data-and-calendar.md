@@ -161,6 +161,8 @@ The analysis service copies the current snapshot's price window and uses the NSE
 
 ### Forecast date selection
 
+Resolve relative dates in IST (`Asia/Kolkata`) from the original server receipt time. A Next request with no stated date or horizon targets tomorrow's calendar date. An explicit date or horizon sets the requested dates. The NSE calendar determines which requested dates qualify and records closed days for the coverage explanation.
+
 Before calling the forecast service, check the copied price window, freshness, and pending splits. For a usable snapshot, count five NSE sessions from the data-through date. The first session after the latest saved close is step one. A session is eligible if its close falls within that window and is still in the future at the original request time. An already finished session still counts as a step when its close is missing. If the calendar cannot establish the required session order, report why the forecast is unavailable.
 
 If any of the requested dates are eligible, select those dates. Mark the result as partial when the selection omits a requested date. If the requested dates do not overlap the eligible sessions, select all eligible dates in order and label them as a near-term alternative. If the snapshot fails any check or there are no eligible dates, return unavailable with a reason and the last usable close date when known. The analysis service retains the original request and the coverage details so the response can explain which dates it shows and why.
