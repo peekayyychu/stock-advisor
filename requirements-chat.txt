@@ -1,0 +1,4 @@
+-r requirements-market-data.txt
+-r requirements-forecast.txt
+pydantic-ai-slim[ag-ui]>=2.81,<3
+httpx>=0.28,<1

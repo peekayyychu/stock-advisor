@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** by connecting the verified analysis tools to Pydantic AI and the browser. Agree on the AG-UI event fields and final chart copy as part of that integration. [Synthetic analysis demo](../README.md#run-the-synthetic-analysis-demo) · [Open details](design/analysis-and-chat.md#7-open-details)
+**Pick up next** with the browser chat and chart renderers. The local Pydantic AI adapter streams text and complete `stock_widget` events. Verify the browser against the synthetic demo, then measure tool selection and parallel calls with the configured beta model. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 | Market data and price storage | Manual path verified | The local calendar and stock catalog drive PostgreSQL imports and refreshes. Gap recovery, 129-close retention, and coherent snapshot reads pass local checks. A live `INFY.NS` run verified the Yahoo adapter for private development. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Run instructions](../README.md#import-and-refresh-yahoo-finance-closes) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
 | Current-price updates | Verified locally | The Today path selects quotes from the current IST trading date, gives the session close time for today's verified close, and labels an earlier close as a dated fallback. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
-| Agent, chat, and charts | Analysis tools verified locally | The synthetic demo runs all three views through the analysis tools and the private forecast API. A missing required close blocks Next while Earlier and Today still return. Agent and browser integration are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-analysis-demo) |
+| Agent, chat, and charts | Local adapter verified | The synthetic AG-UI stream runs all three views through the analysis tools. It emits chart events and model text, including a forecast-unavailable explanation when a required close is missing. Browser rendering and model-provider verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
@@ -37,7 +37,7 @@ flowchart LR
 2. **Automated split recovery is deferred.** The Yahoo refresh leaves the previous snapshot intact if it detects a split in the requested range or a changed saved close. An affected ticker can stay stale until its history is handled manually or automated recovery is built. [Split design](design/market-data-and-calendar.md#stock-splits)
 3. **Local analysis tools verified.** The synthetic demo exercised the private forecast API and the missing-close fallback. All 64 tests passed, including PostgreSQL integration and the IST date, price coverage, and forecast checks. [Analysis demo](../README.md#run-the-synthetic-analysis-demo)
 
-The local analysis tools produce compact facts and separate chart data. Define how the agent and browser deliver those results for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
+The local adapter delivers compact facts to the agent and separate chart events to the client. Connect the browser to that stream for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
 
 ## 3. Stitch the user flow together
 

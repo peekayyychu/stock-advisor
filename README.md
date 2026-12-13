@@ -95,3 +95,26 @@ Add `--gap` to use a fixture with a missing trading close in the forecast window
 ```sh
 python -m scripts.analysis_demo --gap
 ```
+
+## Run the synthetic AG-UI adapter
+
+Use Python 3.12 and install the chat dependencies. Start the private forecast service in one terminal and the local adapter in another.
+
+```sh
+python -m pip install -r requirements-chat.txt
+python -m uvicorn stock_advisor.forecast.api:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+```sh
+python -m stock_advisor.chat.demo
+```
+
+Post an AG-UI turn to see the event stream. The demo uses a scripted model and labeled synthetic prices, so it needs no model provider credentials. The stream includes one `stock_widget` event for each complete chart, plus ordinary chat text for the price summary or an unavailable view.
+
+```sh
+curl --no-buffer http://127.0.0.1:8080/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"threadId":"demo","runId":"demo-1","messages":[{"id":"q1","role":"user","content":"Show Earlier, Today, and Next for DEMO"}]}'
+```
+
+Start the adapter with `--gap` to exercise a missing close. This run can return the useful price results without contacting the forecast service.

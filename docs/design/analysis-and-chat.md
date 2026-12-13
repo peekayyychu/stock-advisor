@@ -1,6 +1,6 @@
 # Analysis Tools, Chat, and Widgets
 
-**Status.** The Earlier, Today, and Next analysis tools are implemented and verified through the local synthetic demo. Agent and browser integration still need the event schema and final chart wording. [Run instructions](../../README.md#run-the-synthetic-analysis-demo) · [Open details](#7-open-details)
+**Status.** The analysis tools and local Pydantic AI AG-UI adapter are implemented and verified with synthetic data. Browser rendering and the real-model routing check are next. [Run instructions](../../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](#7-open-details)
 
 ## 1. Problem statement
 
@@ -55,6 +55,8 @@ Plot the verified closes used for the forecast as historical context. For every 
 ### Widget delivery
 
 The analysis tool prepares and validates the widget payload. The adapter wraps each widget in one event for the authorized run and forwards its fields and values unchanged. The browser chooses a registered renderer from the widget type. The widget carries its own labels and explanation. When a result needs a chat reply, the adapter gives the model compact facts and status. Browser-only data stays outside the model's tool result and conversation history. The server links any private forecast identifiers to the run internally. [Model summary and browser events](component-interactions.md#shared-contracts) · [Pydantic AI AG-UI events](https://pydantic.dev/docs/ai/integrations/ui/ag-ui/)
+
+The local `POST /chat` uses Pydantic AI's native adapter. Each chart is one `CUSTOM` event named `stock_widget`. Its `value` is the analysis widget unchanged, with `type` set to `history` or `forecast`. Tool metadata carries the event, and the model-facing return contains compact facts and status. The local demo uses client-provided user and assistant text; authenticated server-side conversation history is planned for beta access.
 
 ```mermaid
 flowchart LR
@@ -145,12 +147,12 @@ flowchart LR
 | Partial or near-term forecast, and then a separate interrupted run | Show the dates actually covered and the data-through date for the usable result. The interrupted run shows **Retry**. Rechecking access after revocation denies retry before any forecast call. |
 | Price-only question after a fundamentals discussion, once fundamentals is available | The price path can resolve a reference to the prior stock. No fundamentals instructions, tool definitions, filings, news results, or intermediate messages reach the price request's model calls. |
 
-The local analysis demo verifies the tool results against synthetic fixtures and the private forecast API. Connect the agent and browser event adapter next and validate payload equality and isolation. Then verify the combined, standalone, unavailable, and interrupted flows through the normal chat entry point.
+The local AG-UI demo verifies the tool results through `POST /chat` with synthetic fixtures and the private forecast API. The stream tests compare widget payloads at the producer and client boundaries and check that chart series stay outside model-facing results. Next, verify the combined, standalone, unavailable, and interrupted flows in the browser.
 
 Record missed and unnecessary tool calls, total model requests, input and output tokens, and end-to-end latency for single-view, mixed-view, and follow-up requests. Use these measurements if a separate routing step is considered later.
 
 ## 7. Open details
 
-- Define the exact fields in each view's browser payload and compact result. For a combined request, the draft layout shows Today beside the daily-close chart. Final placement is open.
-- Map the widget payload and per-view statuses to concrete AG-UI event names and run fields. Agree on how results appear when they arrive in a different order. Keep the widget fields independent of the event envelope.
+- Connect the browser to chat text and `stock_widget` events. Verify how the layout handles either completion order. For a combined request, the draft layout shows Today beside the daily-close chart. Final placement is open.
+- Verify stock clarification, requested dates, and parallel tool selection with the beta model. The synthetic adapter demo uses a scripted model for repeatable verification.
 - Finalize the forecast band's method-specific wording before fixing chart labels or agent copy. Use the forecast-band review as the source for that decision. [Forecast band review](design-review.md#fw-02--the-baselines-historical-move-band-needs-clearer-labels--high)
