@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** with the agent, chat, and chart design. Start with one Infosys request for Earlier, Today, and Next. Trace how it routes through the verified daily-close, Today, and forecast interfaces, and define what the reply shows when one view is unavailable. [Infosys example](design/analysis-and-chat.md#4-infosys-example) · [Component design order](design/component-interactions.md#low-level-design-order)
+**Pick up next** with a review of the Earlier result for a single date and a range. Then define the browser payload and model-facing facts for Today. The routing and lookup rules for Earlier and Today are agreed. [Earlier result draft](design/analysis-and-chat.md#earlier-result) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR
@@ -17,8 +17,8 @@ flowchart LR
 | Beta scope and architecture | Documented | Agree on the three stock views, component responsibilities, and the overall request flow. [Product brief](product/brief.md) · [High-level design](design/high-level.md) |
 | Market data and price storage | Manual path verified | The local calendar and stock catalog drive PostgreSQL imports and refreshes. Gap recovery, 129-close retention, and coherent snapshot reads pass local checks. A live `INFY.NS` run verified the Yahoo adapter for private development. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Run instructions](../README.md#import-and-refresh-yahoo-finance-closes) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
-| Current-price updates | Verified locally | Today reads delayed five-minute bars with their source timestamps and falls back to the last verified close. Controlled fixtures and a live `INFY.NS` run passed through the standalone path. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
-| Agent, chat, and charts | Next to design | Review orchestration, routing, specialist context, and widget events against the working component interfaces. [Analysis and chat draft](design/analysis-and-chat.md) |
+| Current-price updates | Standalone path verified | Controlled fixtures and a live `INFY.NS` run passed. The agreed chat behavior still needs current-day quote selection, today's session close time, and an explicit dated fallback. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
+| Agent, chat, and charts | Routing and price lookups agreed | Settle the per-view browser payloads, model-facing facts, and browser events against the working component interfaces. [Analysis and chat draft](design/analysis-and-chat.md) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
@@ -36,7 +36,7 @@ flowchart LR
 1. **Today price path verified.** Tests cover session status, delayed quote timestamps, missing quotes, saved-close fallback, and comparable previous closes. The synthetic CLI run returned the dated close and the live Yahoo run returned an `INFY.NS` five-minute bar. All 47 local tests passed, including PostgreSQL and forecast regressions. [Today run instructions](../README.md#check-the-today-price)
 2. **Automated split recovery is deferred.** The Yahoo refresh leaves the previous snapshot intact if it detects a split in the requested range or a changed saved close. An affected ticker can stay stale until its history is handled manually or automated recovery is built. [Split design](design/market-data-and-calendar.md#stock-splits)
 
-Once the routing and per-view results are agreed, define the compact facts and statuses the model receives and how the full chart payload reaches the browser. Use those contracts for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
+Define the compact facts and statuses the model receives and how the full chart payload reaches the browser. Use those contracts for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
 
 ## 3. Stitch the user flow together
 

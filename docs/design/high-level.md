@@ -10,7 +10,7 @@ Target zero additional spend and a local workflow that works with synthetic data
 
 ## System flow
 
-The history-chart tool fetches both saved closes and the latest available price. A Today-only request can use the current-price tool. The agent calls the forecast tool when the user asks for an outlook. Each view can show its own result or status. The flow below covers the forecast branch. [Analysis request and response](component-interactions.md#analysis-request-and-response)
+The history tool fetches saved closes for the requested date or range and adds the current-price lookup when the request includes Today. A request for Today on its own can use the current-price tool. The agent calls the forecast tool when the user asks for an outlook. Each view can show its own result or status. The flow below covers the forecast branch. [Analysis request and response](component-interactions.md#analysis-request-and-response)
 
 ```mermaid
 flowchart LR

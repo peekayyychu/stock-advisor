@@ -14,15 +14,15 @@ A tester can ask about a supported stock such as Infosys. The NIFTY 50 members f
 
 | View | What it shows |
 |---|---|
-| Earlier | A chart of the stock's daily closing prices. |
-| Today | The latest available stock price, its change since the previous close, and the time of the update. |
+| Earlier | The saved daily close for a requested date or a chart of daily closes for a requested range, with any gaps or limits explained. |
+| Today | The latest available price for the current NSE trading day, its time in IST, and its change since the previous close when comparable. |
 | Next | A middle estimate and price band for up to five trading sessions. Show the dates covered and the last completed close used for the forecast. Explain the bands and any limits in plain language. |
 
 The beta's Today view shows one snapshot per stock. Charts show daily closes. A chart of movement within the current session is a later feature candidate.
 
-During a scheduled session, Today can show delayed prices. Show the latest usable price with its source timestamp, or fall back to the last verified close and its trading date. [Today design](../design/current-price.md)
+Today can show a delayed quote from the current session with its source timestamp, including after the session ends while the verified close is pending. Once today's verified close is saved, show it with the session close time. If today's price is unavailable, say so and give the last verified close with its actual trading date when available. [Today design](../design/current-price.md)
 
-When the market is closed, show the last verified closing price and its trading date. Say **Market closed today** when the NSE calendar has no session scheduled for the day. Outside the hours of a scheduled session, say **Market closed**. If the closing price for the latest session is still pending and a newer quote is available, show it as **Last available price** with its actual timestamp.
+Say **Market closed today** when the NSE calendar has no session scheduled for the day. Outside the hours of a scheduled session, say **Market closed**.
 
 When the forecast can cover only some requested dates, show those dates as a **partial forecast**. When none of the requested dates fit, automatically show a clearly labeled **near-term forecast** if one is available. In both cases, explain which dates the user asked for, what the forecast actually covers, and why the coverage changed. If the saved history fails the forecast checks or there are no supported future dates, show why the forecast is unavailable and the last usable close date when available.
 
