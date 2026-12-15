@@ -1,0 +1,28 @@
+.stock-widget { min-width: 0; color: #152538; background: #fff; }
+
+.stock-widget {
+  .summary { margin-bottom: 14px; }
+  .summary-value { display: block; font-size: 2rem; line-height: 1.1; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+  .summary-context, .summary-range { margin-top: 5px; color: #4e6070; font-size: .83rem; line-height: 1.5; }
+  .summary-range { color: #78470e; font-weight: 650; }
+  .chart-area { position: relative; width: 100%; height: clamp(180px, 25vw, 245px); }
+  .legend { display: flex; flex-wrap: wrap; gap: 7px 15px; padding: 0; margin: 11px 0; list-style: none; }
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; color: #4e6070; font-size: .78rem; }
+  .legend-mark { width: 14px; height: 3px; border-radius: 1px; flex: 0 0 auto; }
+  .legend-mark-close { background: #166787; }
+  .legend-mark-estimate { border-top: 2px dashed #8a4f0e; height: 0; }
+  .legend-mark-range { height: 7px; border: 1px solid #aa7125; background: #f4dcae; }
+  .chart-note { color: #4e6070; margin-top: 8px; font-size: .85rem; line-height: 1.48; }
+  .values { margin-top: 14px; border-top: 1px solid #e2e9ed; }
+  .values summary { cursor: pointer; padding: 10px 0 0; color: #155972; font-size: .85rem; font-weight: 650; }
+  .table-scroll { overflow: auto; max-height: 180px; margin-top: 8px; }
+  .values table { border-collapse: collapse; width: 100%; text-align: left; white-space: nowrap; font-size: .81rem; }
+  .values th, .values td { padding: 6px 7px; border-bottom: 1px solid #e2e9ed; }
+  .values td:not(:first-child), .values th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .values th { position: sticky; top: 0; background: #fff; }
+
+  summary:focus-visible { outline: 3px solid #cb8631; outline-offset: 4px; }
+  @media (max-width: 350px) {
+    .chart-area { height: 165px; }
+  }
+}

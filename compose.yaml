@@ -1,4 +1,32 @@
 services:
+  db:
+    profiles: ["chat", "db"]
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: stock_advisor
+      POSTGRES_USER: stock_advisor
+      POSTGRES_PASSWORD: ${STOCK_ADVISOR_DEV_DB_PASSWORD:-stock-advisor-local}
+    volumes:
+      - stock_advisor_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "stock_advisor", "-d", "stock_advisor"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  db-init:
+    profiles: ["chat", "db"]
+    build: &chat-build
+      context: .
+      dockerfile: docker/chat.Dockerfile
+    environment: &database-environment
+      STOCK_ADVISOR_DATABASE_URL: postgresql://stock_advisor@db:5432/stock_advisor
+      PGPASSWORD: ${STOCK_ADVISOR_DEV_DB_PASSWORD:-stock-advisor-local}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["python", "-m", "scripts.analysis_demo", "--init-db"]
+
   forecast:
     build:
       context: .
@@ -8,28 +36,53 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+      start_period: 60s
 
   chat:
     profiles: ["chat"]
-    build:
-      context: .
-      dockerfile: docker/chat.Dockerfile
+    build: *chat-build
+    environment: *database-environment
     depends_on:
+      db-init:
+        condition: service_completed_successfully
       forecast:
         condition: service_healthy
-    ports:
-      - "127.0.0.1:8080:8080"
     networks:
       - default
       - chat_host
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/', timeout=2).close()"]
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), timeout=2).close()"]
       interval: 5s
       timeout: 3s
       retries: 3
+      start_period: 60s
+
+  dojo:
+    profiles: ["chat"]
+    build:
+      context: .
+      dockerfile: docker/dojo.Dockerfile
+    environment:
+      PYDANTIC_AI_URL: http://chat:8080
+    depends_on:
+      chat:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:3000"
+    networks:
+      - chat_host
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:net').connect(3000, '127.0.0.1').once('connect', function () { this.end() }).once('error', () => { process.exitCode = 1 })"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
 
 networks:
   default:
     internal: true
   chat_host:
     driver: bridge
+
+volumes:
+  stock_advisor_db:

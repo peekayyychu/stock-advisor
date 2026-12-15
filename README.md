@@ -24,6 +24,38 @@ python -m scripts.market_data_demo --dsn 'postgresql:///stock_advisor_dev' \
 
 The demo also accepts the DSN through `STOCK_ADVISOR_DATABASE_URL`. To run both the calendar and database checks, set `STOCK_ADVISOR_TEST_DATABASE_URL` to a test database where the connection role can create schemas, then run `python -m unittest discover -s tests -v`.
 
+## Run the local PostgreSQL database
+
+The chat Compose profile starts PostgreSQL 17 on the internal network and stores its data in the `stock_advisor_db` named volume. After PostgreSQL accepts TCP connections, `db-init` applies the market-data migration and seeds the synthetic `DEMO` closes. Chat starts after that job succeeds. Repeating initialization preserves the existing publication. Set `STOCK_ADVISOR_DEV_DB_PASSWORD` before first startup to choose a password for a new local volume. An existing volume keeps the password set in PostgreSQL.
+
+Run the database initialization job by itself when you want to create the schema and seed the synthetic `DEMO` prices without starting chat or Dojo. The job can be repeated safely. The second command checks how many daily closes are stored for each ticker:
+
+```sh
+docker compose --profile db run --build --rm db-init
+docker compose --profile db exec db psql -U stock_advisor -d stock_advisor -c "SELECT symbol, count(*) FROM tickers JOIN daily_closes USING (ticker_id) GROUP BY symbol"
+```
+
+A fresh database returns 129 closes for `DEMO`. The `db-init` job runs `python -m scripts.analysis_demo --init-db` with `STOCK_ADVISOR_DATABASE_URL`. You can use the same command with an empty database you provisioned outside Compose. [Market-data migration](stock_advisor/market_data/migrations/001_market_data.sql)
+
+## Run the full local app with Docker
+
+From the repository root, start the PostgreSQL database, initialize its schema and synthetic prices, and launch the forecast API, chat adapter, and Dojo browser:
+
+```sh
+docker compose --profile chat up --build --wait
+```
+
+`--build` rebuilds images after code or dependency changes. `--wait` waits for services to become healthy. The database volume persists between runs. Open [Dojo's Pydantic AI chat](http://127.0.0.1:8080/pydantic-ai/feature/agentic_chat) and send `Show Earlier, Today and Next for DEMO`.
+
+Check service state and logs with:
+
+```sh
+docker compose --profile chat ps -a
+docker compose --profile chat logs -f db db-init chat forecast dojo
+```
+
+Stop the containers while keeping database contents with `docker compose --profile chat down`. To delete the local database and its saved prices too, use `docker compose --profile chat down --volumes`.
+
 ## Import and refresh Yahoo Finance closes
 
 For private development, use a separate local PostgreSQL database and a verified NSE calendar CSV. The calendar uses `date,open_local,close_local` columns and covers every date in the requested range. Leave both time fields empty on closed dates. The calendar must cover the run date and, on refresh, the oldest saved close. [NSE market hours and holidays](https://betanseapi.nseindia.com/resources/exchange-communication-holidays)
@@ -98,17 +130,26 @@ python -m scripts.analysis_demo --gap
 
 ## Run the synthetic AG-UI adapter
 
-Docker Compose builds the browser demo and starts it with the adapter and private forecast service. The adapter reaches the forecast service through the internal Docker network.
+Docker Compose builds the upstream AG-UI Dojo checkout in `ag-ui-fork/` and connects its Pydantic AI chat to Stock Advisor. For a fresh workspace, create the local fork first. The Docker configuration targets upstream revision `74560babde4db3e801065688e92d1469ce5a8ea1`.
+
+```sh
+git init ag-ui-fork
+git -C ag-ui-fork remote add upstream https://github.com/ag-ui-protocol/ag-ui.git
+git -C ag-ui-fork fetch --depth=1 upstream 74560babde4db3e801065688e92d1469ce5a8ea1
+git -C ag-ui-fork switch -c stock-advisor FETCH_HEAD
+```
+
+The commands above start Dojo, the adapter, private forecast service, and PostgreSQL together.
 
 ```sh
 docker compose --profile chat up --build --wait
 ```
 
-Open [the local stock demo](http://127.0.0.1:8080/) and select **Run demo** to see Earlier, Today, and Next. The browser uses the AG-UI client from `web/`; the server streams the result from `POST /chat`.
+Open [Dojo’s Pydantic AI chat](http://127.0.0.1:8080/pydantic-ai/feature/agentic_chat) and send “Show Earlier, Today and Next for DEMO” in the composer. Dojo connects to `POST /agentic_chat` inside Docker. The default backend runs a scripted turn, using synthetic closes from PostgreSQL and a synthetic intraday quote. Earlier and Next appear as charts above the composer as their results arrive. Today and any unavailable-view explanations appear in chat. The chart area shows the latest turn.
 
-On Windows with Docker Desktop, `docker.exe compose --profile chat up --build --wait` runs the same stack if the WSL CLI cannot reach the engine.
+On Windows with Docker Desktop, use `docker.exe compose --profile chat up --build --wait` if the WSL CLI cannot reach the engine.
 
-To run directly, use Python 3.12 and install the chat dependencies. Start the forecast service in one terminal and the adapter in another.
+To inspect the backend event stream directly, use Python 3.12 and install the chat dependencies. Start the forecast service in one terminal and the adapter in another.
 
 ```sh
 python -m pip install -r requirements-chat.txt
@@ -127,4 +168,8 @@ curl --no-buffer http://127.0.0.1:8080/chat \
   -d '{"threadId":"demo","runId":"demo-1","messages":[{"id":"q1","role":"user","content":"Show Earlier, Today, and Next for DEMO"}]}'
 ```
 
-For a direct Python run, start the adapter with `--gap` to exercise a missing close. This run can return the useful price results without contacting the forecast service.
+The direct Python run uses in-memory closes when `STOCK_ADVISOR_DATABASE_URL` is unset. In this mode, start the adapter with `--gap` to exercise a missing close. To use PostgreSQL from a direct run, initialize the demo database first and then pass `--dsn` or set `STOCK_ADVISOR_DATABASE_URL`.
+
+For free-text testing against a configured model, install the matching Pydantic AI provider extra and set its credentials in the adapter process environment. Start the direct Python runner with `--model "provider:model"`, replacing the placeholder with its Pydantic AI identifier. `STOCK_ADVISOR_CHAT_MODEL` provides the same setting, and the CLI flag takes precedence. This still uses the fixed demo clock and synthetic `DEMO` prices.
+
+To open the standalone chart demo against that adapter, run `npm ci` and `npm run dev` from `web/`, then open the local URL Vite prints. It sends the sample request using the same AG-UI client stream.

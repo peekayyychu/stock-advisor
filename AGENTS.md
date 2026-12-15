@@ -10,6 +10,14 @@ Give each agent a focused brief with the relevant docs, agreed decisions, and ex
 
 Use the [yfinance-data skill](.agents/skills/yfinance-data/SKILL.md) when designing, implementing, or verifying work that uses `yfinance` for Yahoo Finance data, including quotes, intraday and daily price history, and corporate actions. Include the skill path in relevant agent briefs.
 
+### CodeGraph
+
+Lead agents and subagents should start code exploration with CodeGraph when locating symbols, tracing calls, or checking the impact of a change. Start with a focused symbol lookup and follow callers or callees as needed. Pass relevant entry points and open questions in delegation briefs so subagents can focus their queries.
+
+Use the CodeGraph MCP tools when available. The CLI also supports `codegraph query <symbol>`, `codegraph callers <symbol>`, and `codegraph callees <symbol>`. In this Windows checkout, run the WSL CLI from the repo root with `CODEGRAPH_DIR=.codegraph-wsl` to use the existing index. The watcher is disabled on the WSL-mounted drive, so check index freshness and run `codegraph sync` from WSL when needed and available.
+
+Confirm graph results against the current source before editing or reporting. Use `rg` for literal text, configuration and SQL, and continue with targeted searches and file reads if CodeGraph is unavailable or has incomplete coverage.
+
 ### Updating Agent Instructions
 
 When the requester asks to change a specific agent’s instructions, the lead agent may edit `developer_instructions` in that role’s TOML file. Keep the change scoped to the requested role and behavior. Update the local source in `codex-agents/` and sync that role’s installed definition in `.codex/agents/`. If the local source is missing, use the installed definition as the starting point. If the installed definition is read-only, update the source and report that the installed copy still needs syncing. See the [agent setup workflow](docs/agent-workflow.md#project-setup) for where these files are kept.

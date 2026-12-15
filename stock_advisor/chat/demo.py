@@ -1,6 +1,7 @@
-"""Serve a scripted AG-UI turn with labeled synthetic prices."""
+"""Serve AG-UI chat with synthetic prices and an optional configured model."""
 
 import argparse
+import os
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
@@ -70,13 +71,29 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="Address for the local demo server")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--forecast-url", default="http://127.0.0.1:8000/forecast")
-    parser.add_argument("--gap", action="store_true", help="Leave one completed trading date missing")
+    parser.add_argument(
+        "--dsn", default=os.environ.get("STOCK_ADVISOR_DATABASE_URL"),
+        help="PostgreSQL connection info (defaults to STOCK_ADVISOR_DATABASE_URL)",
+    )
+    parser.add_argument("--gap", action="store_true", help="Leave one completed trading date missing in memory")
     parser.add_argument("--web-dir", type=Path, help="Directory containing the built browser demo")
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("STOCK_ADVISOR_CHAT_MODEL"),
+        help="Pydantic AI provider:model identifier. Defaults to the scripted model when unset.",
+    )
     args = parser.parse_args()
+    if args.gap and args.dsn:
+        parser.error("--gap is available only for the in-memory demo")
+    model = args.model or FunctionModel(_respond, stream_function=_stream)
     app = create_app(
-        analysis=build_demo_service(args.forecast_url, with_gap=args.gap),
-        model=FunctionModel(_respond, stream_function=_stream),
+        analysis=build_demo_service(args.forecast_url, with_gap=args.gap, dsn=args.dsn),
+        model=model,
         clock=lambda: DEMO_AS_OF,
+        extra_instructions=(
+            "The demo supports only ticker DEMO. Its prices and forecasts are synthetic. "
+            "Identify them as synthetic whenever you give price information in chat."
+        ),
     )
     if args.web_dir is not None:
         app.add_route("/chat", _open_demo, methods=["GET"])

@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** with free-text chat and verification against the configured beta model. The local Compose demo serves a browser page that renders chart widgets and streamed text from a scripted request. Measure tool selection and parallel calls with the beta model. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
+**Pick up next** by starting the full Compose stack and verifying that Dojo shows Earlier, Today, and Next from the PostgreSQL-backed synthetic demo. Then select a beta model and check free-text tool selection, ambiguous stocks, and parallel calls. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR
@@ -15,10 +15,10 @@ flowchart LR
 | Checkpoint | Status | What this checkpoint settles |
 |---|---|---|
 | Beta scope and architecture | Documented | Agree on the three stock views, component responsibilities, and the overall request flow. [Product brief](product/brief.md) · [High-level design](design/high-level.md) |
-| Market data and price storage | Manual path verified | The local calendar and stock catalog drive PostgreSQL imports and refreshes. Gap recovery, 129-close retention, and coherent snapshot reads pass local checks. A live `INFY.NS` run verified the Yahoo adapter for private development. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Run instructions](../README.md#import-and-refresh-yahoo-finance-closes) |
+| Market data and price storage | PostgreSQL integration verified locally | Compose defines PostgreSQL 17 with a named volume and a `db-init` job. The job applies the market-data migration and publishes 129 synthetic `DEMO` closes. Repeat initialization preserves the snapshot. Gap recovery, retention, and coherent snapshot reads have local checks. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Database setup](../README.md#run-the-local-postgresql-database) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
 | Current-price updates | Verified locally | The Today path selects quotes from the current IST trading date, gives the session close time for today's verified close, and labels an earlier close as a dated fallback. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
-| Agent, chat, and charts | Synthetic browser demo verified | A browser run through Docker Compose displayed Earlier and Next charts and the Today quote. The private forecast service supplied the forecast, and the standalone stream test covers a missing close. Free-text chat and model-provider verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
+| Agent, chat, and charts | Database-backed API verified locally | Chat reads saved synthetic closes from PostgreSQL and streams text and chart events over AG-UI. The Dojo image connects its composer and the shared Stock Advisor chart renderer to that stream. Full Compose startup, the Dojo browser run, and beta model verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
@@ -36,8 +36,9 @@ flowchart LR
 1. **Today price path verified.** Tests cover session status, delayed quote timestamps, missing quotes, saved-close fallback, and comparable previous closes. The synthetic CLI run returned the dated close and the live Yahoo run returned an `INFY.NS` five-minute bar. All 47 local tests passed, including PostgreSQL and forecast regressions. [Today run instructions](../README.md#check-the-today-price)
 2. **Automated split recovery is deferred.** The Yahoo refresh leaves the previous snapshot intact if it detects a split in the requested range or a changed saved close. An affected ticker can stay stale until its history is handled manually or automated recovery is built. [Split design](design/market-data-and-calendar.md#stock-splits)
 3. **Local analysis tools verified.** The synthetic demo exercised the private forecast API and the missing-close fallback. All 64 tests passed, including PostgreSQL integration and the IST date, price coverage, and forecast checks. [Analysis demo](../README.md#run-the-synthetic-analysis-demo)
+4. **Database-backed chat verified locally.** All 78 tests passed against PostgreSQL 17.12 with zero skips. A loopback AG-UI request confirmed that a change to a saved close reached the Earlier chart and the private forecast API. The `db` and `chat` Compose configurations both validated. Docker Desktop did not start during verification, so container startup still needs a run. [Database setup](../README.md#run-the-local-postgresql-database)
 
-The local adapter delivers compact facts to the agent and separate chart events to the client. Connect the browser to that stream for the first authenticated request with labeled synthetic data. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
+The local adapter delivers compact facts to the agent and chart events to the client. Server-side conversation history, invite checks, and quotas are still pending. [Widget delivery](design/analysis-and-chat.md#widget-delivery) · [Agent workflow](agent-workflow.md)
 
 ## 3. Stitch the user flow together
 

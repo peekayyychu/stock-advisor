@@ -12,12 +12,7 @@
 !stock_advisor/forecast/*.py
 !stock_advisor/market_data/
 !stock_advisor/market_data/*.py
+!stock_advisor/market_data/migrations/
+!stock_advisor/market_data/migrations/*.sql
 !scripts/
 !scripts/analysis_demo.py
-!web/
-!web/package.json
-!web/package-lock.json
-!web/index.html
-!web/vite.config.js
-!web/src/
-!web/src/**

@@ -1,11 +1,14 @@
 import asyncio
 import json
+import os
 import unittest
-from datetime import date, datetime, timedelta, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from importlib.util import find_spec
 from threading import Barrier
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
 from scripts.analysis_demo import DEMO_AS_OF as _AS_OF, _fixtures
 from stock_advisor.analysis import AnalysisService
@@ -122,7 +125,10 @@ class ChatAdapterTests(unittest.TestCase):
             forecast=self.forecast,
         )
 
-    def post(self, analysis, model, *, as_of=_AS_OF, messages=None, expected_status=200, **extra):
+    def post(
+        self, analysis, model, *, path="/chat", as_of=_AS_OF, messages=None,
+        content_type="application/json", expected_status=200, terminal="RUN_FINISHED", **extra,
+    ):
         from httpx import ASGITransport, AsyncClient
 
         from stock_advisor.chat import create_app
@@ -143,7 +149,9 @@ class ChatAdapterTests(unittest.TestCase):
 
         async def request():
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://chat.test") as client:
-                return await asyncio.wait_for(client.post("/chat", json=payload), timeout=10)
+                return await asyncio.wait_for(
+                    client.post(path, json=payload, headers={"content-type": content_type}), timeout=10
+                )
 
         response = asyncio.run(request())
         self.assertEqual(response.status_code, expected_status, response.text)
@@ -153,7 +161,7 @@ class ChatAdapterTests(unittest.TestCase):
         events = [json.loads(line.removeprefix("data:").strip()) for line in response.text.splitlines()
                   if line.startswith("data:")]
         self.assertTrue(events)
-        self.assertEqual(events[-1]["type"], "RUN_FINISHED", events[-1].get("message"))
+        self.assertEqual(events[-1]["type"], terminal, events[-1].get("message"))
         return events
 
     def combined_call(self):
@@ -171,6 +179,8 @@ class ChatAdapterTests(unittest.TestCase):
                 if event["type"] == "CUSTOM" and event["name"] == "stock_widget"]
 
     def test_combined_views_run_in_parallel_and_send_only_compact_model_facts(self):
+        from pydantic_ai.messages import ToolReturnPart
+
         analysis = self.make_analysis(barrier=Barrier(2))
         model = ScriptedModel(self.combined_call(), "Today's observed quote is 119.25 INR.")
         expected_widgets = {}
@@ -207,6 +217,32 @@ class ChatAdapterTests(unittest.TestCase):
             self.assertNotIn("closes", result["facts"])
             self.assertNotIn("bands", result["facts"])
             self.assertNotIn("widget", result)
+        for messages, _ in model.requests[1:]:
+            for message in messages:
+                for part in message.parts:
+                    if isinstance(part, ToolReturnPart):
+                        self.assertIsNone(part.metadata)
+
+    def test_malformed_forecast_widget_leaves_history_and_today_available(self):
+        for bad_point in ({"date": "2025-02-30"}, {"upper": 0.0}):
+            with self.subTest(bad_point=bad_point):
+                analysis = self.make_analysis()
+                model = ScriptedModel(self.combined_call(), "The chart could not be displayed.")
+                get_forecast = analysis.get_forecast
+
+                def malformed_forecast(*args, **kwargs):
+                    result = get_forecast(*args, **kwargs)
+                    widget = dict(result.widget)
+                    widget["bands"] = [{**widget["bands"][0], **bad_point}]
+                    return replace(result, widget=widget)
+
+                with patch.object(analysis, "get_forecast", side_effect=malformed_forecast):
+                    events = self.post(analysis, model)
+
+                self.assertEqual([widget["type"] for widget in self.widgets(events)], ["history"])
+                results = model.tool_results()
+                self.assertEqual(results["get_price_history"]["today"]["status"], "success")
+                self.assertEqual(results["get_forecast"]["error"]["code"], "widget_unavailable")
 
     def test_missing_close_preserves_history_and_today_without_forecast_widget(self):
         analysis = self.make_analysis(gap=True)
@@ -245,6 +281,26 @@ class ChatAdapterTests(unittest.TestCase):
         self.assertEqual([widget["type"] for widget in self.widgets(events)], ["forecast"])
         self.assertFalse(any(event["type"] == "TEXT_MESSAGE_CONTENT" for event in events))
 
+    def test_dojo_agentic_chat_route_streams_stock_widgets(self):
+        analysis = self.make_analysis()
+        model = ScriptedModel([("next", "get_forecast", {"ticker": "DEMO"})], None)
+
+        events = self.post(analysis, model, path="/agentic_chat", content_type="application/json; charset=utf-8")
+
+        self.assertEqual(events[0]["type"], "RUN_STARTED")
+        self.assertEqual(events[0]["threadId"], "test-thread")
+        self.assertEqual(events[0]["runId"], "test-run")
+        self.assertEqual([widget["type"] for widget in self.widgets(events)], ["forecast"])
+        self.forecast.assert_called_once()
+
+    def test_unsupported_content_type_is_rejected_before_model_call(self):
+        analysis = self.make_analysis()
+        model = ScriptedModel([], "Please choose one view.")
+
+        self.post(analysis, model, content_type="text/plain", expected_status=415)
+
+        self.assertEqual(model.requests, [])
+
     def test_trailing_non_text_message_cannot_replay_an_earlier_question(self):
         analysis = self.make_analysis()
         model = ScriptedModel([], "Please choose one view.")
@@ -253,6 +309,7 @@ class ChatAdapterTests(unittest.TestCase):
         for trailing_message in (
             {"id": "empty", "role": "user", "content": " "},
             {"id": "tool", "role": "tool", "toolCallId": "old", "content": "Old tool result."},
+            {"id": "unknown", "role": "future-role", "content": "Unknown message type."},
         ):
             with self.subTest(role=trailing_message["role"]):
                 self.post(analysis, model, messages=[earlier_message, trailing_message], expected_status=422)
@@ -284,6 +341,41 @@ class ChatAdapterTests(unittest.TestCase):
         self.assertNotIn(marker, info.instructions or "")
         self.read_snapshot.assert_not_called()
 
+    def test_follow_up_keeps_visible_conversation_text(self):
+        from pydantic_ai.messages import TextPart, UserPromptPart
+
+        analysis = self.make_analysis()
+        model = ScriptedModel([], "Please choose a date.")
+        conversation = [
+            {"id": "user-1", "role": "user", "content": "Tell me about DEMO."},
+            {"id": "assistant-1", "role": "assistant", "content": "DEMO has three views."},
+            {"id": "user-2", "role": "user", "content": "How about its earlier prices?"},
+        ]
+
+        self.post(analysis, model, messages=conversation)
+
+        messages, _ = model.requests[0]
+        self.assertEqual(
+            [
+                part.content
+                for message in messages
+                for part in message.parts
+                if isinstance(part, (UserPromptPart, TextPart))
+            ],
+            [message["content"] for message in conversation],
+        )
+
+    def test_provider_failure_emits_one_redacted_run_error(self):
+        analysis = self.make_analysis()
+        model = ScriptedModel([], "")
+        marker = "provider-private-test-marker"
+        with patch.object(model, "respond", side_effect=RuntimeError(marker)):
+            events = self.post(analysis, model, terminal="RUN_ERROR")
+
+        self.assertEqual([event["type"] for event in events], ["RUN_STARTED", "RUN_ERROR"])
+        self.assertNotIn(marker, json.dumps(events))
+        self.read_snapshot.assert_not_called()
+
     def test_parallel_tools_cannot_switch_to_a_second_stock_in_the_same_run(self):
         analysis = self.make_analysis()
         model = ScriptedModel([
@@ -295,3 +387,110 @@ class ChatAdapterTests(unittest.TestCase):
 
         self.assertEqual(self.read_snapshot.call_count, 1)
         self.assertEqual(self.fetch_quotes.call_count, 1)
+
+
+@unittest.skipUnless(HAS_CHAT_DEPENDENCIES, "Install requirements-chat.txt for chat adapter tests")
+class PostgreSQLChatDemoTests(unittest.TestCase):
+    def setUp(self):
+        dsn = os.getenv("STOCK_ADVISOR_TEST_DATABASE_URL")
+        if not dsn:
+            self.skipTest("Set STOCK_ADVISOR_TEST_DATABASE_URL to run PostgreSQL checks")
+
+        import psycopg
+        from psycopg import sql
+        from psycopg.conninfo import make_conninfo
+
+        from stock_advisor.market_data.repository import PriceRepository
+
+        schema = "chat_demo_test_" + uuid4().hex
+        schema_name = sql.Identifier(schema)
+        admin = psycopg.connect(dsn, autocommit=True)
+        self.addCleanup(admin.close)
+        admin.execute(sql.SQL("CREATE SCHEMA {}").format(schema_name))
+        self.addCleanup(admin.execute, sql.SQL("DROP SCHEMA {} CASCADE").format(schema_name))
+
+        schema_dsn = make_conninfo(dsn, options=f"-c search_path={schema}")
+        self.database = psycopg.connect(schema_dsn, autocommit=True)
+        self.addCleanup(self.database.close)
+        self.repository = PriceRepository(self.database)
+        self.enterContext(patch.dict(os.environ, {
+            "STOCK_ADVISOR_DATABASE_URL": schema_dsn,
+            "STOCK_ADVISOR_CHAT_MODEL": "",
+        }))
+
+    def initialize_database(self):
+        from scripts import analysis_demo
+
+        with patch("sys.argv", ["analysis_demo", "--init-db"]), patch("builtins.print"):
+            analysis_demo.main()
+
+    def test_database_initialization_preserves_the_first_publication_on_retry(self):
+        self.initialize_database()
+        original = self.repository.read_snapshot("DEMO")
+        self.assertIsNotNone(original)
+        self.assertEqual(len(original.closes), 129)
+
+        self.initialize_database()
+
+        self.assertEqual(self.repository.read_snapshot("DEMO"), original)
+        self.assertEqual(
+            self.database.execute("SELECT migration_name FROM stock_advisor_schema_migrations").fetchall(),
+            [("001_market_data.sql",)],
+        )
+        self.assertEqual(self.database.execute("SELECT count(*) FROM price_snapshots").fetchone(), (1,))
+        self.assertEqual(self.database.execute("SELECT symbol FROM tickers").fetchall(), [("DEMO",)])
+
+    def test_chat_uses_the_saved_close_in_earlier_and_next(self):
+        from starlette.testclient import TestClient
+
+        from stock_advisor.chat import demo
+
+        self.initialize_database()
+        original = self.repository.read_snapshot("DEMO")
+        self.assertIsNotNone(original)
+        with patch("sys.argv", ["stock_advisor.chat.demo"]), patch.object(demo.uvicorn, "run") as run:
+            demo.main()
+        run.assert_called_once()
+
+        date = original.closes[-1].trading_date
+        price = Decimal("163.25")
+        self.database.execute(
+            """
+            UPDATE daily_closes
+            SET closing_price = %s
+            WHERE trading_date = %s AND ticker_id = (SELECT ticker_id FROM tickers WHERE symbol = 'DEMO')
+            """,
+            (price, date),
+        )
+
+        with (
+            patch("scripts.analysis_demo.ForecastHttpClient.__call__", side_effect=successful_forecast) as forecast,
+            TestClient(run.call_args.args[0]) as client,
+        ):
+            response = client.post("/agentic_chat", json={
+                "threadId": "test-db-thread",
+                "runId": "test-db-run",
+                "messages": [{"id": "request", "role": "user", "content": "Show Earlier, Today and Next for DEMO."}],
+                "state": {},
+                "tools": [],
+                "context": [],
+                "forwardedProps": {},
+            })
+
+        self.assertEqual(response.status_code, 200, response.text)
+        events = [json.loads(line.removeprefix("data:")) for line in response.text.splitlines()
+                  if line.startswith("data:")]
+        self.assertTrue(events)
+        self.assertEqual(events[-1]["type"], "RUN_FINISHED", events[-1].get("message"))
+        widgets = {widget["type"]: widget for widget in ChatAdapterTests.widgets(events)}
+        self.assertEqual(set(widgets), {"history", "forecast"})
+        changed_close = {"date": date.isoformat(), "close": float(price)}
+        self.assertEqual(widgets["history"]["closes"][-1], changed_close)
+        self.assertEqual(widgets["forecast"]["closes"][-1], changed_close)
+        forecast.assert_called_once()
+        request = forecast.call_args.args[0]
+        self.assertEqual(request["snapshot_id"], original.snapshot_id)
+        self.assertEqual(request["closes"][-1], changed_close)
+        reply = "".join(event["delta"] for event in events if event["type"] == "TEXT_MESSAGE_CONTENT")
+        self.assertIn("Synthetic data.", reply)
+        self.assertIn("119.25", reply)
