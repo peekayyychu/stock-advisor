@@ -47,6 +47,8 @@ services:
         condition: service_completed_successfully
       forecast:
         condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
     networks:
       - default
       - chat_host
@@ -56,27 +58,6 @@ services:
       timeout: 3s
       retries: 3
       start_period: 60s
-
-  dojo:
-    profiles: ["chat"]
-    build:
-      context: .
-      dockerfile: docker/dojo.Dockerfile
-    environment:
-      PYDANTIC_AI_URL: http://chat:8080
-    depends_on:
-      chat:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:8080:3000"
-    networks:
-      - chat_host
-    healthcheck:
-      test: ["CMD", "node", "-e", "require('node:net').connect(3000, '127.0.0.1').once('connect', function () { this.end() }).once('error', () => { process.exitCode = 1 })"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
 
 networks:
   default:

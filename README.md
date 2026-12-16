@@ -6,6 +6,48 @@ This is also a learning project about designing, deploying, and operating a serv
 
 See the [execution plan](docs/execution-plan.md) for the current phase and what comes next.
 
+## Launch the full local app
+
+Install Docker with the Compose plugin and Node.js 22.12 or later. Start Docker Desktop and run `docker version`. Wait until it shows both Client and Server information, then run the launcher from the repository root.
+
+```sh
+node scripts/start-local.mjs
+```
+
+The launcher installs the locked frontend dependencies, builds the Vite app on your machine, and starts PostgreSQL, database initialization, the chat API, and the forecast API with Docker Compose. Keep the terminal open and wait for Vite to print the local URL before opening the page. Send `Show Earlier, Today and Next for DEMO` to see the synthetic Today price and the Earlier and Next charts. The demo runs without model provider credentials. [Open Stock Advisor](http://127.0.0.1:5173)
+
+The browser sends chat requests to the local frontend, which forwards `/chat` to `127.0.0.1:8080`. PostgreSQL and the forecast API are accessible to chat over the private Compose network.
+
+### Run each step manually
+
+Run these commands from the repository root in PowerShell. On macOS or Linux, use `npm` for the npm commands.
+
+```powershell
+npm.cmd --prefix web ci
+npm.cmd --prefix web run build
+docker compose --profile chat up --build --wait
+npm.cmd --prefix web run preview -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+The build writes to `web/dist/`. For frontend hot reload with the Docker services running, use `npm.cmd --prefix web run dev` to start the Vite development server.
+
+### Check or stop the services
+
+Use another terminal to check container state and logs.
+
+```sh
+docker compose --profile chat ps -a
+docker compose --profile chat logs -f db db-init chat forecast
+```
+
+Press Ctrl+C in the frontend terminal to stop Vite. This command stops the containers and keeps the database volume.
+
+```sh
+docker compose --profile chat down
+```
+
+If an earlier Dojo container is still using port 8080, find it with `docker ps --filter label=com.docker.compose.service=dojo` and stop the container for this checkout with `docker stop <container-name>`. Then rerun the launcher.
+
 ## Run the market-data demo
 
 Use Python 3.9 or later and an empty local PostgreSQL development database. The demo applies the migrations, imports a labeled synthetic price history for Infosys (`INFY`), and prints the snapshot and dated closes as JSON. It uses a fixed sample calendar with a holiday and a special session and runs without network access to a price provider.
@@ -28,7 +70,7 @@ The demo also accepts the DSN through `STOCK_ADVISOR_DATABASE_URL`. To run both 
 
 The chat Compose profile starts PostgreSQL 17 on the internal network and stores its data in the `stock_advisor_db` named volume. After PostgreSQL accepts TCP connections, `db-init` applies the market-data migration and seeds the synthetic `DEMO` closes. Chat starts after that job succeeds. Repeating initialization preserves the existing publication. Set `STOCK_ADVISOR_DEV_DB_PASSWORD` before first startup to choose a password for a new local volume. An existing volume keeps the password set in PostgreSQL.
 
-Run the database initialization job by itself when you want to create the schema and seed the synthetic `DEMO` prices without starting chat or Dojo. The job can be repeated safely. The second command checks how many daily closes are stored for each ticker:
+Run the database initialization job by itself to create the schema and seed the synthetic `DEMO` prices. The job can be repeated safely. The second command checks how many daily closes are stored for each ticker.
 
 ```sh
 docker compose --profile db run --build --rm db-init
@@ -36,25 +78,6 @@ docker compose --profile db exec db psql -U stock_advisor -d stock_advisor -c "S
 ```
 
 A fresh database returns 129 closes for `DEMO`. The `db-init` job runs `python -m scripts.analysis_demo --init-db` with `STOCK_ADVISOR_DATABASE_URL`. You can use the same command with an empty database you provisioned outside Compose. [Market-data migration](stock_advisor/market_data/migrations/001_market_data.sql)
-
-## Run the full local app with Docker
-
-From the repository root, start the PostgreSQL database, initialize its schema and synthetic prices, and launch the forecast API, chat adapter, and Dojo browser:
-
-```sh
-docker compose --profile chat up --build --wait
-```
-
-`--build` rebuilds images after code or dependency changes. `--wait` waits for services to become healthy. The database volume persists between runs. Open [Dojo's Pydantic AI chat](http://127.0.0.1:8080/pydantic-ai/feature/agentic_chat) and send `Show Earlier, Today and Next for DEMO`.
-
-Check service state and logs with:
-
-```sh
-docker compose --profile chat ps -a
-docker compose --profile chat logs -f db db-init chat forecast dojo
-```
-
-Stop the containers while keeping database contents with `docker compose --profile chat down`. To delete the local database and its saved prices too, use `docker compose --profile chat down --volumes`.
 
 ## Import and refresh Yahoo Finance closes
 
@@ -130,26 +153,7 @@ python -m scripts.analysis_demo --gap
 
 ## Run the synthetic AG-UI adapter
 
-Docker Compose builds the upstream AG-UI Dojo checkout in `ag-ui-fork/` and connects its Pydantic AI chat to Stock Advisor. For a fresh workspace, create the local fork first. The Docker configuration targets upstream revision `74560babde4db3e801065688e92d1469ce5a8ea1`.
-
-```sh
-git init ag-ui-fork
-git -C ag-ui-fork remote add upstream https://github.com/ag-ui-protocol/ag-ui.git
-git -C ag-ui-fork fetch --depth=1 upstream 74560babde4db3e801065688e92d1469ce5a8ea1
-git -C ag-ui-fork switch -c stock-advisor FETCH_HEAD
-```
-
-The commands above start Dojo, the adapter, private forecast service, and PostgreSQL together.
-
-```sh
-docker compose --profile chat up --build --wait
-```
-
-Open [Dojo’s Pydantic AI chat](http://127.0.0.1:8080/pydantic-ai/feature/agentic_chat) and send “Show Earlier, Today and Next for DEMO” in the composer. Dojo connects to `POST /agentic_chat` inside Docker. The default backend runs a scripted turn, using synthetic closes from PostgreSQL and a synthetic intraday quote. Earlier and Next appear as charts above the composer as their results arrive. Today and any unavailable-view explanations appear in chat. The chart area shows the latest turn.
-
-On Windows with Docker Desktop, use `docker.exe compose --profile chat up --build --wait` if the WSL CLI cannot reach the engine.
-
-To inspect the backend event stream directly, use Python 3.12 and install the chat dependencies. Start the forecast service in one terminal and the adapter in another.
+To inspect the backend event stream directly against the running Compose stack, send the request below to port 8080. For a standalone Python run, use Python 3.12 and install the chat dependencies. Start the forecast service in one terminal and the adapter in another.
 
 ```sh
 python -m pip install -r requirements-chat.txt
@@ -172,4 +176,4 @@ The direct Python run uses in-memory closes when `STOCK_ADVISOR_DATABASE_URL` is
 
 For free-text testing against a configured model, install the matching Pydantic AI provider extra and set its credentials in the adapter process environment. Start the direct Python runner with `--model "provider:model"`, replacing the placeholder with its Pydantic AI identifier. `STOCK_ADVISOR_CHAT_MODEL` provides the same setting, and the CLI flag takes precedence. This still uses the fixed demo clock and synthetic `DEMO` prices.
 
-To open the standalone chart demo against that adapter, run `npm ci` and `npm run dev` from `web/`, then open the local URL Vite prints. It sends the sample request using the same AG-UI client stream.
+To use the frontend with the standalone Python adapter, run `npm ci` and `npm run dev` from `web/`, then open the local URL Vite prints.

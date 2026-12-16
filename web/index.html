@@ -15,50 +15,35 @@
       </div>
     </header>
     <main class="shell">
-      <section class="introduction" aria-labelledby="title">
-        <div>
-          <h1 id="title">A stock price walkthrough</h1>
-          <p>Explore past closes, a current-session quote, and a forecast for a sample stock.</p>
-        </div>
-        <div class="run-control">
-          <button id="run-demo" type="button">Run demo</button>
-          <span id="run-status" data-state="ready" role="status">Ready</span>
-        </div>
-      </section>
-
-      <div class="request">
-        <span class="request-label">Sample request</span>
-        <p id="sample-request">Show me recent daily closes, today’s price, and the next forecast.</p>
-      </div>
-      <p id="run-error" class="run-error" role="alert" hidden></p>
-
-      <section id="results" aria-label="Demo results" aria-busy="false">
-        <div class="charts">
-          <article class="panel" aria-labelledby="earlier-heading">
-            <div class="panel-heading">
-              <h2 id="earlier-heading">Earlier</h2>
-              <span>Daily closes</span>
-            </div>
-            <div id="earlier" class="panel-body stock-widget">
-              <p class="placeholder">Available closes appear here.</p>
-            </div>
-          </article>
-          <article class="panel" aria-labelledby="next-heading">
-            <div class="panel-heading">
-              <h2 id="next-heading">Next</h2>
-              <span>Forecast range</span>
-            </div>
-            <div id="next" class="panel-body stock-widget">
-              <p class="placeholder">The estimate and its range appear here.</p>
-            </div>
-          </article>
-        </div>
-        <article id="response-card" class="response panel" aria-labelledby="response-heading" hidden>
+      <h1>Stock research chat</h1>
+      <section id="charts" class="charts" aria-label="Charts for the latest request" hidden>
+        <article class="panel" aria-labelledby="earlier-heading" hidden>
           <div class="panel-heading">
-            <h2 id="response-heading">Response</h2>
+            <h2 id="earlier-heading">Earlier</h2>
+            <span>Daily closes</span>
           </div>
-          <div id="response" class="panel-body response-text"></div>
+          <div id="earlier" class="panel-body stock-widget"></div>
         </article>
+        <article class="panel" aria-labelledby="next-heading" hidden>
+          <div class="panel-heading">
+            <h2 id="next-heading">Next</h2>
+            <span>Forecast range</span>
+          </div>
+          <div id="next" class="panel-body stock-widget"></div>
+        </article>
+      </section>
+      <section class="panel conversation" aria-label="Stock Advisor chat">
+        <div id="messages" class="messages" role="log" aria-label="Conversation" tabindex="0" hidden></div>
+        <form id="composer" class="composer">
+          <label for="prompt">Ask about a stock</label>
+          <button id="sample-request" class="sample-request" type="button">Show Earlier, Today and Next for DEMO</button>
+          <textarea id="prompt" name="message" rows="2" required></textarea>
+          <p id="run-error" class="run-error" role="alert" hidden></p>
+          <div class="composer-footer">
+            <span id="run-status" role="status"></span>
+            <button id="send-message" type="submit">Send</button>
+          </div>
+        </form>
       </section>
     </main>
   </body>

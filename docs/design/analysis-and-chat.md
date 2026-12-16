@@ -1,6 +1,6 @@
 # Analysis Tools, Chat, and Widgets
 
-**Status.** The local Pydantic AI adapter accepts text conversations and streams stock widgets over AG-UI. The Dojo image shares the standalone demo’s chart renderer. Dojo browser verification and beta-model routing checks are pending. [Run instructions](../../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](#7-open-details)
+**Status.** The local Pydantic AI adapter accepts text conversations and streams stock widgets over AG-UI. The host-built frontend sends requests to the containerized adapter through a local Vite proxy. Beta-model routing checks are pending. [Run instructions](../../README.md#launch-the-full-local-app) · [Open details](#7-open-details)
 
 ## 1. Problem statement
 
@@ -56,7 +56,17 @@ Plot the verified closes used for the forecast as historical context. For every 
 
 The analysis tool prepares and validates the widget payload. The adapter wraps each widget in one event for the authorized run and forwards its fields and values unchanged. The browser chooses a registered renderer from the widget type. The widget carries its own labels and explanation. When a result needs a chat reply, the adapter gives the model compact facts and status. Browser-only data stays outside the model's tool result and conversation history. The server links any private forecast identifiers to the run internally. [Model summary and browser events](component-interactions.md#shared-contracts) · [Pydantic AI AG-UI events](https://pydantic.dev/docs/ai/integrations/ui/ag-ui/)
 
-The local `POST /chat` and Dojo's `POST /agentic_chat` use the same native Pydantic AI adapter. As each tool completes, it emits one `CUSTOM` event named `stock_widget` per chart. The event's `value` carries the analysis widget unchanged, with `type` set to `history` or `forecast`. The tool returns compact facts and status to the model. Dojo and the standalone demo use the same chart renderer. The local adapter replays only the visible user and assistant text on follow-up requests. Authenticated server-side conversation history is planned for beta access.
+The frontend uses `POST /chat` on the native Pydantic AI adapter. The adapter also exposes `POST /agentic_chat`. As each tool completes, it emits one `CUSTOM` event named `stock_widget` per chart. The event's `value` carries the analysis widget unchanged, with `type` set to `history` or `forecast`. The tool returns compact facts and status to the model. The local adapter replays only the visible user and assistant text on follow-up requests. Authenticated server-side conversation history is planned for beta access.
+
+```mermaid
+flowchart LR
+    Browser -->|AG-UI POST /chat| Vite[Host Vite frontend]
+    subgraph Compose[Docker Compose]
+        Chat[Chat API] --> DB[(PostgreSQL)]
+        Chat --> Forecast[Forecast API]
+    end
+    Vite -->|Loopback port 8080| Chat
+```
 
 ```mermaid
 flowchart LR
@@ -147,12 +157,12 @@ flowchart LR
 | Partial or near-term forecast, and then a separate interrupted run | Show the dates actually covered and the data-through date for the usable result. The interrupted run shows **Retry**. Rechecking access after revocation denies retry before any forecast call. |
 | Price-only question after a fundamentals discussion, once fundamentals is available | The price path can resolve a reference to the prior stock. No fundamentals instructions, tool definitions, filings, news results, or intermediate messages reach the price request's model calls. |
 
-The local AG-UI demo verifies the tool results through `POST /chat` with synthetic fixtures and the private forecast API. The stream tests compare widget payloads at the producer and client boundaries and check that chart series stay outside model-facing results. Verify the combined, standalone, and unavailable flows in Dojo, then exercise the interrupted flow once authenticated Retry is available.
+The local AG-UI demo verifies the tool results through `POST /chat` with synthetic fixtures and the private forecast API. The stream tests compare widget payloads at the producer and client boundaries and check that chart series stay outside model-facing results. Verify the combined, standalone, and unavailable flows in the browser, then exercise the interrupted flow once authenticated Retry is available.
 
 Record missed and unnecessary tool calls, total model requests, input and output tokens, and end-to-end latency for single-view, mixed-view, and follow-up requests. Use these measurements if a separate routing step is considered later.
 
 ## 7. Open details
 
-- Verify that Dojo renders both charts in either completion order and keeps a usable chart when the other view is unavailable. The local demo places charts for the latest turn above chat and presents Today in the streamed reply. Final beta placement is open.
+- Verify that the browser renders both charts in either completion order and keeps a usable chart when the other view is unavailable. The local demo shows charts for the latest turn and presents Today in the streamed reply. Final beta placement is open.
 - Select the beta model and verify stock clarification, requested dates, and parallel tool selection. The local runner accepts a provider and model for free-text tests with synthetic prices.
 - Finalize the forecast band's method-specific wording before fixing chart labels or agent copy. Use the forecast-band review as the source for that decision. [Forecast band review](design-review.md#fw-02--the-baselines-historical-move-band-needs-clearer-labels--high)

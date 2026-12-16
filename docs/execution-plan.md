@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** by starting the full Compose stack and verifying that Dojo shows Earlier, Today, and Next from the PostgreSQL-backed synthetic demo. Then select a beta model and check free-text tool selection, ambiguous stocks, and parallel calls. [Synthetic AG-UI demo](../README.md#run-the-synthetic-ag-ui-adapter) · [Open details](design/analysis-and-chat.md#7-open-details)
+**Pick up next** by running the local launcher and verifying that the browser shows Earlier, Today, and Next from the PostgreSQL-backed synthetic demo. Then select a beta model and check free-text tool selection, ambiguous stocks, and parallel calls. [Local launch](../README.md#launch-the-full-local-app) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
 | Market data and price storage | PostgreSQL integration verified locally | Compose defines PostgreSQL 17 with a named volume and a `db-init` job. The job applies the market-data migration and publishes 129 synthetic `DEMO` closes. Repeat initialization preserves the snapshot. Gap recovery, retention, and coherent snapshot reads have local checks. CronJob scheduling is pending. [Market data](design/market-data-and-calendar.md) · [Database setup](../README.md#run-the-local-postgresql-database) |
 | Private forecast service | Verified locally | `POST /forecast` shares the last-close calculation with the backtest. The service runs as its own container in this repo on an internal Compose network. The build, health check, and forecast call passed in Docker. Target-host checks are pending. [Forecast service](design/forecast-worker.md) · [Run instructions](../README.md#run-the-private-forecast-service) |
 | Current-price updates | Verified locally | The Today path selects quotes from the current IST trading date, gives the session close time for today's verified close, and labels an earlier close as a dated fallback. [Today price design](design/current-price.md) · [Run instructions](../README.md#check-the-today-price) |
-| Agent, chat, and charts | Database-backed API verified locally | Chat reads saved synthetic closes from PostgreSQL and streams text and chart events over AG-UI. The Dojo image connects its composer and the shared Stock Advisor chart renderer to that stream. Full Compose startup, the Dojo browser run, and beta model verification are pending. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#run-the-synthetic-ag-ui-adapter) |
+| Agent, chat, and charts | Database-backed API verified locally | Chat reads saved synthetic closes from PostgreSQL and streams text and chart events over AG-UI. The host-built frontend connects its composer and chart renderer to that stream through the loopback chat port. [Analysis and chat draft](design/analysis-and-chat.md) · [Run instructions](../README.md#launch-the-full-local-app) |
 | Invite access | Planned | Decide how testers join, where requests are authorized, and how revocation takes effect. |
 | Deployment and operations | Planned | Decide how the app and database run on K3s, how to keep access private, and how the host recovers from an outage. Finalize the schedules for maintenance jobs. [Jobs and triggers](design/scheduled-jobs.md) |
 
