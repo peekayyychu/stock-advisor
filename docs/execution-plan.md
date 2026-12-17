@@ -1,6 +1,6 @@
 # Stock Advisor Execution Plan
 
-**Pick up next** by running the local launcher and verifying that the browser shows Earlier, Today, and Next from the PostgreSQL-backed synthetic demo. Then select a beta model and check free-text tool selection, ambiguous stocks, and parallel calls. [Local launch](../README.md#launch-the-full-local-app) · [Open details](design/analysis-and-chat.md#7-open-details)
+**Pick up next** by selecting a beta model and checking free-text tool selection, ambiguous stocks, and parallel calls. The host Dojo deployment has passed the browser check for Earlier, Today, and Next with the PostgreSQL-backed synthetic demo. [Dojo deployment record](dojo-deployment-status.md) · [Open details](design/analysis-and-chat.md#7-open-details)
 
 ```mermaid
 flowchart LR

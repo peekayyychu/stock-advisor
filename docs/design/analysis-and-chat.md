@@ -1,6 +1,6 @@
 # Analysis Tools, Chat, and Widgets
 
-**Status.** The local Pydantic AI adapter accepts text conversations and streams stock widgets over AG-UI. The host-built frontend sends requests to the containerized adapter through a local Vite proxy. Beta-model routing checks are pending. [Run instructions](../../README.md#launch-the-full-local-app) · [Open details](#7-open-details)
+**Status.** The local Pydantic AI adapter accepts text conversations and streams stock widgets over AG-UI. The vendored AG-UI Dojo app builds and runs on the host, with its CopilotKit runtime forwarding requests to the containerized adapter. Beta-model routing checks are pending. [Run instructions](../../README.md#launch-the-full-local-app) · [Open details](#7-open-details)
 
 ## 1. Problem statement
 
@@ -56,16 +56,16 @@ Plot the verified closes used for the forecast as historical context. For every 
 
 The analysis tool prepares and validates the widget payload. The adapter wraps each widget in one event for the authorized run and forwards its fields and values unchanged. The browser chooses a registered renderer from the widget type. The widget carries its own labels and explanation. When a result needs a chat reply, the adapter gives the model compact facts and status. Browser-only data stays outside the model's tool result and conversation history. The server links any private forecast identifiers to the run internally. [Model summary and browser events](component-interactions.md#shared-contracts) · [Pydantic AI AG-UI events](https://pydantic.dev/docs/ai/integrations/ui/ag-ui/)
 
-The frontend uses `POST /chat` on the native Pydantic AI adapter. The adapter also exposes `POST /agentic_chat`. As each tool completes, it emits one `CUSTOM` event named `stock_widget` per chart. The event's `value` carries the analysis widget unchanged, with `type` set to `history` or `forecast`. The tool returns compact facts and status to the model. The local adapter replays only the visible user and assistant text on follow-up requests. Authenticated server-side conversation history is planned for beta access.
+Dojo's CopilotKit runtime calls `POST /agentic_chat` on the Pydantic AI adapter. The standalone Vite frontend uses `POST /chat` on the same adapter. As each tool completes, the adapter emits one `CUSTOM` event named `stock_widget` per chart. The event's `value` carries the analysis widget unchanged, with `type` set to `history` or `forecast`. The tool returns compact facts and status to the model. The local adapter replays only the visible user and assistant text on follow-up requests. Authenticated server-side conversation history is planned for beta access.
 
 ```mermaid
 flowchart LR
-    Browser -->|AG-UI POST /chat| Vite[Host Vite frontend]
+    Browser -->|POST /api/copilotkit/pydantic-ai| Dojo[Host Dojo and CopilotKit runtime]
     subgraph Compose[Docker Compose]
         Chat[Chat API] --> DB[(PostgreSQL)]
         Chat --> Forecast[Forecast API]
     end
-    Vite -->|Loopback port 8080| Chat
+    Dojo -->|AG-UI POST /agentic_chat on port 8080| Chat
 ```
 
 ```mermaid

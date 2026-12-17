@@ -8,28 +8,32 @@ See the [execution plan](docs/execution-plan.md) for the current phase and what 
 
 ## Launch the full local app
 
-Install Docker with the Compose plugin and Node.js 22.12 or later. Start Docker Desktop and run `docker version`. Wait until it shows both Client and Server information, then run the launcher from the repository root.
+Build and serve the vendored AG-UI Dojo app on the host. Docker Compose runs PostgreSQL, the database initialization job, the Python chat API, and the forecast API. Dojo connects to the chat API through `127.0.0.1:8080`.
+
+The [Dojo deployment record](docs/dojo-deployment-status.md) tracks the build and verification milestones.
+
+Use Node.js 22.12 or later, Git, `tar`, and Docker with the Compose plugin. Run the commands from the repository root.
+
+### Build Dojo
 
 ```sh
-node scripts/start-local.mjs
+node scripts/dojo.mjs build --production
 ```
 
-The launcher installs the locked frontend dependencies, builds the Vite app on your machine, and starts PostgreSQL, database initialization, the chat API, and the forecast API with Docker Compose. Keep the terminal open and wait for Vite to print the local URL before opening the page. Send `Show Earlier, Today and Next for DEMO` to see the synthetic Today price and the Earlier and Next charts. The demo runs without model provider credentials. [Open Stock Advisor](http://127.0.0.1:5173)
+The build stages the vendored source and writes the Next.js output under `.dojo/`. The first build downloads the pinned pnpm release and workspace dependencies and can take several minutes. After changing the fork, the Stock Advisor integration, or the shared chart renderer, stop Dojo before rebuilding.
 
-The browser sends chat requests to the local frontend, which forwards `/chat` to `127.0.0.1:8080`. PostgreSQL and the forecast API are accessible to chat over the private Compose network.
+### Start the backend and Dojo
 
-### Run each step manually
+On Windows, start Docker Desktop and wait for `docker version` to show a `Server` section. The Dojo start command serves the existing Next.js build.
 
-Run these commands from the repository root in PowerShell. On macOS or Linux, use `npm` for the npm commands.
-
-```powershell
-npm.cmd --prefix web ci
-npm.cmd --prefix web run build
+```sh
 docker compose --profile chat up --build --wait
-npm.cmd --prefix web run preview -- --host 127.0.0.1 --port 5173 --strictPort
+node scripts/dojo.mjs start
 ```
 
-The build writes to `web/dist/`. For frontend hot reload with the Docker services running, use `npm.cmd --prefix web run dev` to start the Vite development server.
+Keep the Dojo terminal open and send `Show Earlier, Today and Next for DEMO` in the Pydantic AI agentic chat. The scripted demo shows the synthetic Today price and the Earlier and Next charts without model provider credentials. [Open Stock Advisor in Dojo](http://127.0.0.1:3000/pydantic-ai/feature/agentic_chat)
+
+If an earlier Dojo container still occupies port 8080, find it with `docker ps --filter label=com.docker.compose.service=dojo` and stop the container for this checkout with `docker stop <container-name>`. Then rerun the backend command.
 
 ### Check or stop the services
 
@@ -40,13 +44,21 @@ docker compose --profile chat ps -a
 docker compose --profile chat logs -f db db-init chat forecast
 ```
 
-Press Ctrl+C in the frontend terminal to stop Vite. This command stops the containers and keeps the database volume.
+Press Ctrl+C in the Dojo terminal to stop the frontend. The following command stops the backend containers and keeps the database volume.
 
 ```sh
 docker compose --profile chat down
 ```
 
-If an earlier Dojo container is still using port 8080, find it with `docker ps --filter label=com.docker.compose.service=dojo` and stop the container for this checkout with `docker stop <container-name>`. Then rerun the launcher.
+### Run the Vite frontend
+
+The standalone Vite frontend is also available. Its launcher builds `web/dist/`, starts the same Compose backend, and serves the frontend on port 5173.
+
+```sh
+node scripts/start-local.mjs
+```
+
+For hot reload with the backend already running, use `npm.cmd --prefix web run dev` in PowerShell or `npm --prefix web run dev` on macOS or Linux.
 
 ## Run the market-data demo
 
@@ -176,4 +188,4 @@ The direct Python run uses in-memory closes when `STOCK_ADVISOR_DATABASE_URL` is
 
 For free-text testing against a configured model, install the matching Pydantic AI provider extra and set its credentials in the adapter process environment. Start the direct Python runner with `--model "provider:model"`, replacing the placeholder with its Pydantic AI identifier. `STOCK_ADVISOR_CHAT_MODEL` provides the same setting, and the CLI flag takes precedence. This still uses the fixed demo clock and synthetic `DEMO` prices.
 
-To use the frontend with the standalone Python adapter, run `npm ci` and `npm run dev` from `web/`, then open the local URL Vite prints.
+Dojo can use this standalone Python adapter at the same loopback address. Follow [Build Dojo](#build-dojo) and run `node scripts/dojo.mjs start` after the adapter starts. For the Vite frontend, run `npm ci` and `npm run dev` from `web/`, then open the local URL Vite prints. In PowerShell, use `npm.cmd` for those two commands.

@@ -14,7 +14,9 @@ Use the [yfinance-data skill](.agents/skills/yfinance-data/SKILL.md) when design
 
 Lead agents and subagents should start code exploration with CodeGraph when locating symbols, tracing calls, or checking the impact of a change. Start with a focused symbol lookup and follow callers or callees as needed. Pass relevant entry points and open questions in delegation briefs so subagents can focus their queries.
 
-Use the CodeGraph MCP tools when available. The CLI also supports `codegraph query <symbol>`, `codegraph callers <symbol>`, and `codegraph callees <symbol>`. In this Windows checkout, run the WSL CLI from the repo root with `CODEGRAPH_DIR=.codegraph-wsl` to use the existing index. The watcher is disabled on the WSL-mounted drive, so check index freshness and run `codegraph sync` from WSL when needed and available.
+In this checkout, run the native Windows CLI from the repository root using the default `.codegraph/` index. Use `codegraph.cmd` in PowerShell so execution policy does not block the npm launcher. Check freshness with `codegraph.cmd status` and run `codegraph.cmd sync` if the index is stale.
+
+Use `codegraph.cmd query <symbol>` for lookups and `codegraph.cmd callers <symbol>` or `codegraph.cmd callees <symbol>` to trace calls.
 
 Confirm graph results against the current source before editing or reporting. Use `rg` for literal text, configuration and SQL, and continue with targeted searches and file reads if CodeGraph is unavailable or has incomplete coverage.
 
